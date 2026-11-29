@@ -65,9 +65,12 @@ een interactieve stamboom — met GEDCOM-import en -export, zodat je nergens vas
 
 Een rondleiding van een halve minuut: [`docs/video/werdens-stamboom-demo.mp4`](docs/video/werdens-stamboom-demo.mp4).
 
-Wat er nog bij kan: [100 functies](docs/100-functies.md), ook als PDF
-([`docs/100-functies.pdf`](docs/100-functies.pdf)) — gemaakt met dezelfde PDF-schrijver als het drukwerk,
-via `node scripts/maak-functies-pdf.js`.
+Wat er nog bij kan: [100 functies](docs/100-functies.md) en
+[50 manieren om automatisch onderzoek te doen](docs/onderzoeksfuncties.md) — beide ook als PDF
+([`docs/100-functies.pdf`](docs/100-functies.pdf),
+[`docs/onderzoeksfuncties.pdf`](docs/onderzoeksfuncties.pdf)), gemaakt met dezelfde PDF-schrijver als het
+drukwerk via `node scripts/maak-functies-pdf.js <bron.md> <uit.pdf>` (titel en slottekst via `TITEL`,
+`ONDER`, `AFSLUITING`, `SLOTKOP`, `SLOTVOET`).
 
 ## Accounts en rollen
 

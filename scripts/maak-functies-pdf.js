@@ -11,8 +11,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Pdf, tekstBreedte } = require('../lib/pdf');
 
-const BRON = path.resolve(__dirname, '..', 'docs', '100-functies.md');
-const UIT = path.resolve(process.argv[2] || path.join(__dirname, '..', 'docs', '100-functies.pdf'));
+const BRON = path.resolve(process.argv[2] || path.join(__dirname, '..', 'docs', '100-functies.md'));
+const UIT = path.resolve(process.argv[3] || BRON.replace(/\.md$/, '.pdf'));
 
 const KLEUR = {
   tekst: '#0f172a',
@@ -31,7 +31,19 @@ const MOEITE = {
 
 /* ------------------------------------------------------------- inlezen */
 
-const regels = fs.readFileSync(BRON, 'utf8').split('\n');
+const ruw = fs.readFileSync(BRON, 'utf8');
+const regels = ruw.split('\n');
+
+// Titel, ondertitel en inleiding komen uit het document zelf, tenzij je ze meegeeft.
+const h1 = (ruw.match(/^#\s+(.+)$/m) || [])[1] || 'Functies';
+const titelKort = (process.env.TITEL || h1.replace(/\s+die je .*$/i, '')).trim();
+const ondertitel = process.env.ONDER || 'voor Werdens Stamboom';
+const inleiding = (() => {
+  const na = ruw.split(/^#\s+.+$/m)[1] || '';
+  const eerste = na.split(/\n\s*\n/).map((x) => x.trim()).find((x) => x && !x.startsWith('##'));
+  return (eerste || '').replace(/[*`]/g, '').replace(/\s+/g, ' ').trim();
+})();
+const afsluiting = (process.env.AFSLUITING || '').split('\n\n').filter(Boolean);
 const secties = [];
 let huidig = null;
 
@@ -68,11 +80,11 @@ for (const regel of regels) {
 }
 
 const totaal = secties.reduce((n, s) => n + s.items.length, 0);
-if (totaal !== 100) throw new Error(`Verwacht 100 functies, gevonden ${totaal}`);
+if (!totaal) throw new Error('Geen functies gevonden in ' + BRON);
 
 /* -------------------------------------------------------------- opmaak */
 
-const pdf = new Pdf({ formaat: 'a4', marge: 54, titel: '100 functies voor Werdens Stamboom' });
+const pdf = new Pdf({ formaat: 'a4', marge: 54, titel: `${titelKort} ${ondertitel}`.trim() });
 const { breedte, hoogte } = pdf;
 const marge = 54;
 const inhoud = breedte - marge * 2;
@@ -83,14 +95,13 @@ pdf.kader(0, 0, breedte, hoogte, { vulling: '#fbfdff' });
 pdf.kader(0, 0, breedte, 520, { vulling: KLEUR.vlak });
 pdf.kader(0, 518, breedte, 3, { vulling: KLEUR.accent });
 pdf.tekst('WERDENS MEDIA · GENEALOGIE', marge, 96, { maat: 9, font: 'vet', kleur: KLEUR.diep });
-pdf.tekst('100 functies', marge, 150, { maat: 40, font: 'vet' });
-pdf.tekst('voor Werdens Stamboom', marge, 182, { maat: 17, kleur: KLEUR.zacht });
+const groot = titelKort.length > 16;
+pdf.tekst(titelKort, marge, groot ? 146 : 150, { maat: groot ? 30 : 40, font: 'vet' });
+pdf.tekst(ondertitel, marge, 182, { maat: 17, kleur: KLEUR.zacht });
 pdf.kader(marge, 206, 68, 3, { vulling: KLEUR.accent });
 pdf.paragraaf(
-  'Wat je nog kunt toevoegen aan de zelf-gehoste genealogie-app: van een middag werk tot een project van '
-  + 'een week. Alles past bij wat er nu staat — één Node-proces met SQLite, geen npm, Nederlands, en alles '
-  + 'wat wijzigt achter een account.',
-  marge, 240, inhoud - 40, { maat: 11, interlinie: 1.6, ruimteNa: 10, kleur: KLEUR.tekst },
+  inleiding || 'Wat je nog kunt toevoegen aan de zelf-gehoste genealogie-app, van een middag werk tot een project van een week.',
+  marge, 236, inhoud - 26, { maat: 10.5, interlinie: 1.6, ruimteNa: 10, kleur: KLEUR.tekst },
 );
 
 // legenda
@@ -134,7 +145,7 @@ const kop = (tekst) => {
   pdf.tekst(tekst, marge, marge - 22, { maat: 7.5, kleur: KLEUR.zacht });
   pdf.lijn(marge, marge - 14, breedte - marge, marge - 14, { kleur: KLEUR.lijn, dikte: 0.5 });
 };
-const nieuwePagina = () => { pdf.nieuwePagina(); kop('100 functies · Werdens Stamboom'); return marge + 10; };
+const nieuwePagina = () => { pdf.nieuwePagina(); kop(`${totaal} functies · Werdens Stamboom`); return marge + 10; };
 
 cursor = nieuwePagina();
 for (const sectie of secties) {
@@ -185,23 +196,22 @@ for (const sectie of secties) {
 
 /* slotpagina */
 cursor = nieuwePagina();
-pdf.tekst('Waar te beginnen', marge, cursor + 14, { maat: 18, font: 'vet' });
+pdf.tekst(process.env.SLOTKOP || 'Waar te beginnen', marge, cursor + 14, { maat: 18, font: 'vet' });
 cursor += 44;
-cursor = pdf.paragraaf(
+const slotAlleen = afsluiting.length ? afsluiting : [
   'Twee die veel opleveren voor weinig werk: verwantschap berekenen (de app weet alles al, het is een '
   + 'wandeling door de graaf) en een privélink per tak waarbij levende personen automatisch verborgen '
   + 'worden. Daarmee kan de rest van de familie meekijken zonder dat je wachtwoorden hoeft te delen.',
-  marge, cursor, inhoud, { maat: 10.5, interlinie: 1.6, ruimteNa: 14 },
-);
-cursor = pdf.paragraaf(
   'Daarna is de logische volgorde: eerst het controlescherm en samenvoegen van dubbele personen (anders '
   + 'groeit de rommel mee), dan de kaart en de statistieken (die maken het verhaal zichtbaar), en pas '
   + 'daarna de koppelingen met WieWasWie en Delpher.',
-  marge, cursor, inhoud, { maat: 10.5, interlinie: 1.6, ruimteNa: 18 },
-);
+];
+for (const alinea of slotAlleen) {
+  cursor = pdf.paragraaf(alinea, marge, cursor, inhoud, { maat: 10.5, interlinie: 1.6, ruimteNa: 14 });
+}
 pdf.lijn(marge, cursor, breedte - marge, cursor, { kleur: KLEUR.lijn });
 cursor += 20;
-pdf.tekst('Elke functie is te bouwen zonder nieuwe afhankelijkheden: SQLite, Node en de browser zijn genoeg.',
+pdf.tekst(process.env.SLOTVOET || 'Elke functie is te bouwen zonder nieuwe afhankelijkheden: SQLite, Node en de browser zijn genoeg.',
   marge, cursor, { maat: 9, kleur: KLEUR.zacht });
 cursor += 14;
 pdf.tekst('Werdens Stamboom staat op github.com/Theberas04/werdens-stamboom', marge, cursor,
