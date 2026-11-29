@@ -16,6 +16,7 @@ FILES=(
   "deploy/proxmox/update-from-github.sh"
   "deploy/proxmox/README.md"
   "deploy/installeer.sh"
+  "deploy/reset-wachtwoord.sh"
   "server.js"
   "package.json"
   "scripts/seed-demo.js"

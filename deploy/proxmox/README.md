@@ -58,14 +58,15 @@ pct pull 140 /root/stamboom-backup.tar.gz ./stamboom-backup.tar.gz
 ## Wachtwoord kwijt
 
 ```bash
-pct exec 140 -- sed -i 's/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=kies-iets-nieuws/' /etc/werdens-stamboom.env
-pct exec 140 -- bash -c 'sqlite3 /opt/werdens-stamboom/data/stamboom.db "DELETE FROM instellingen WHERE sleutel=\"admin_hash\""'
-pct exec 140 -- systemctl restart werdens-stamboom
+pct exec 140 -- bash /opt/werdens-stamboom/deploy/reset-wachtwoord.sh
 ```
 
-Bij de eerstvolgende start neemt de app `ADMIN_PASSWORD` over. Zonder `sqlite3` in de container:
-verwijder `data/stamboom.db` niet — dat is je hele stamboom; installeer `sqlite3` met
-`pct exec 140 -- apt-get install -y sqlite3`.
+Het script zet een nieuwe scrypt-afdruk direct in de database, trekt bestaande sessies in en print
+het nieuwe wachtwoord. Zelf kiezen kan met `NIEUW=…`:
+
+```bash
+pct exec 140 -- bash -c 'NIEUW=mijn-lange-wachtwoord bash /opt/werdens-stamboom/deploy/reset-wachtwoord.sh'
+```
 
 ## Poort 80 en TLS
 

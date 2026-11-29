@@ -74,6 +74,12 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Theberas04/werdens-stamboom/
 
 Details, back-ups en het wachtwoord herstellen: [`deploy/proxmox/README.md`](deploy/proxmox/README.md).
 
+Wachtwoord kwijt? Eén commando in de container:
+
+```bash
+pct exec 140 -- bash /opt/werdens-stamboom/deploy/reset-wachtwoord.sh
+```
+
 ## Lokaal draaien
 
 ```bash
@@ -98,6 +104,7 @@ scripts/shoot.js       maakt docs/img (desktop + mobiel), faalt op horizontale o
 scripts/neem-demo-op.mjs  neemt de demo-video op (frame-loop + ffmpeg)
 scripts/maak-iconen.js maakt de PWA-iconen en de social card uit het merklogo
 deploy/installeer.sh   inrichting op een Debian-machine of in een bestaande LXC
+deploy/reset-wachtwoord.sh  beheerderswachtwoord opnieuw zetten (scrypt-afdruk in de database)
 deploy/proxmox/        one-liner, container-maker, provisioning en bijwerken
 test/app.test.js       23 tests: toegang, CRUD, relaties, stamboom, GEDCOM, upload, XSS-escape
 ```
