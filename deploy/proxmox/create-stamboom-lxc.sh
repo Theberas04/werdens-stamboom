@@ -84,13 +84,24 @@ if ! pveam list "$SJABLOON_OPSLAG" 2>/dev/null | grep -q "$TEMPLATE"; then
 fi
 
 # ---------------------------------------------------------------- container-id
+# Proxmox deelt de nummerruimte tussen containers en VM's: alleen naar lxc/
+# kijken is niet genoeg, want dan kiest hij 100 terwijl daar al een VM staat en
+# stopt `pct create` met "VM 100 already exists".
+id_bezet() {
+  pct status "$1" >/dev/null 2>&1 && return 0
+  qm status "$1" >/dev/null 2>&1 && return 0
+  [ -e "/etc/pve/lxc/$1.conf" ] && return 0
+  [ -e "/etc/pve/qemu-server/$1.conf" ] && return 0
+  return 1
+}
+
 if [ -z "$CTID" ]; then
   VANAF="${CTID_VANAF:-100}"
   CTID="$VANAF"
-  while pct status "$CTID" >/dev/null 2>&1 || [ -e "/etc/pve/lxc/${CTID}.conf" ]; do CTID=$((CTID + 1)); done
+  while id_bezet "$CTID"; do CTID=$((CTID + 1)); done
 else
-  if pct status "$CTID" >/dev/null 2>&1 || [ -e "/etc/pve/lxc/${CTID}.conf" ]; then
-    die "Container $CTID bestaat al; kies een andere id of laat CTID weg."
+  if id_bezet "$CTID"; then
+    die "Container of VM $CTID bestaat al; kies een andere id of laat CTID weg."
   fi
 fi
 
