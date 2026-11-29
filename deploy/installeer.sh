@@ -15,7 +15,15 @@ die(){ printf '\033[1;31m[fout]\033[0m %s\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || die "Draai dit als root."
 [ -f "$BRON/server.js" ] || die "server.js niet gevonden in $BRON (zet BRON=…)."
-command -v curl >/dev/null || die "curl ontbreekt."
+
+# De standaard Debian-sjabloon heeft geen curl; die halen we eerst op, anders
+# stopt de installatie met "curl ontbreekt" voordat er iets geïnstalleerd is.
+if ! command -v curl >/dev/null 2>&1; then
+  log "Basispakketten installeren (curl, ca-certificates)…"
+  apt-get update -qq 2>/dev/null || true
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl >/dev/null 2>&1 || true
+fi
+command -v curl >/dev/null || die "curl ontbreekt en kon niet geïnstalleerd worden (geen internet in de container?)."
 
 # ---------------------------------------------------------------- Node
 node_ok() {

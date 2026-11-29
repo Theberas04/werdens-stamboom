@@ -109,11 +109,25 @@ vrije_id() {
   printf '%s' "$voorstel"
 }
 
+# Herkent een container die eerder door dit script is gemaakt: dan hoef je na
+# een mislukte inrichting niet opnieuw een container aan te maken, maar ga je
+# verder waar het misging.
+onze_container() {
+  pct status "$1" >/dev/null 2>&1 || return 1
+  local naam
+  naam="$(pct config "$1" 2>/dev/null | sed -n 's/^hostname:[[:space:]]*//p' | head -1)"
+  [ -n "$naam" ] && [ "$naam" = "$CT_HOSTNAME" ]
+}
+
+HERVAT=0
 if [ -z "$CTID" ]; then
   CTID="$(vrije_id)"
-else
-  if id_bezet "$CTID"; then
-    die "Container of VM $CTID bestaat al; kies een andere id of laat CTID weg."
+elif id_bezet "$CTID"; then
+  if onze_container "$CTID"; then
+    HERVAT=1
+    log "Container $CTID bestaat al en heet $CT_HOSTNAME; ik hervat met inrichten."
+  else
+    die "Container of VM $CTID bestaat al en is niet van deze app; kies een andere id of laat CTID weg."
   fi
 fi
 
@@ -128,7 +142,7 @@ aanmaken() {
 # Mocht de id toch bezet blijken (Proxmox ziet soms iets wat wij niet zien),
 # dan schuift hij op in plaats van af te breken.
 pogingen=0
-while :; do
+while [ "$HERVAT" = 0 ]; do
   log "Container $CTID aanmaken (Debian $DEBIAN_MAJOR, ${STATIC_IP:-DHCP})…"
   if UITVOER="$(aanmaken "$CTID" 2>&1)"; then
     [ -n "$UITVOER" ] && printf '%s\n' "$UITVOER"
@@ -148,11 +162,15 @@ while :; do
   esac
 done
 
-if ! pct start "$CTID"; then
-  warn "Container startte niet. Inspecteer met: pct start $CTID --debug"
-  warn "Opruimen kan met: pct destroy $CTID (en daarna het sjabloon opnieuw downloaden)."
-  die "Afgebroken."
-fi
+STATUS="$(pct status "$CTID" 2>/dev/null || true)"
+case "$STATUS" in
+  *running*) ;;
+  *) if ! pct start "$CTID"; then
+       warn "Container startte niet. Inspecteer met: pct start $CTID --debug"
+       warn "Opruimen kan met: pct destroy $CTID (en daarna het sjabloon opnieuw downloaden)."
+       die "Afgebroken."
+     fi ;;
+esac
 KLAAR=0
 for _ in $(seq 1 60); do
   if pct exec "$CTID" -- true >/dev/null 2>&1; then KLAAR=1; break; fi
