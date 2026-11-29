@@ -41,7 +41,13 @@ window.__cursor = (() => {
   window.__midden = (sel) => {
     const el = typeof sel === 'string' ? document.querySelector(sel) : sel;
     if (!el) return null;
-    const b = el.getBoundingClientRect();
+    let b = el.getBoundingClientRect();
+    // Buiten beeld? Eerst in beeld scrollen, anders tikt de cursor in het niets.
+    if (b.top < 0 || b.bottom > window.innerHeight) {
+      el.scrollIntoView({ block: 'center' });
+      b = el.getBoundingClientRect();
+    }
+    if (b.top < 0 || b.bottom > window.innerHeight) return null;
     return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2), top: Math.round(b.top) };
   };
   return c;

@@ -606,7 +606,7 @@ async function toonPersoon(id) {
 
   <div class="raster twee" style="margin-top:16px">
     <section class="kaart">
-      <div class="kaart-kop"><h2>Levensloop</h2><span class="klein">${tijdlijn.length} momenten</span></div>
+      <div class="kaart-kop"><h2>Levensloop</h2><span class="klein">${tijdlijn.length} ${tijdlijn.length === 1 ? 'moment' : 'momenten'}</span></div>
       ${tijdlijn.length ? `<div class="tijdlijn">${tijdlijn.map((t) => `
         <div class="tl-item ${t.sterf ? 'sterf' : ''}">
           <div class="tl-datum">${esc(datum(t.datum) || 'Datum onbekend')}${t.plaats ? ' · ' + esc(t.plaats) : ''}</div>

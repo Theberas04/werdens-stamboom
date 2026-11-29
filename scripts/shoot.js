@@ -99,11 +99,15 @@ fs.mkdirSync(UIT, { recursive: true });
     await wacht(900);
     await schiet('personen-desktop.png');
 
-    // persoon detail
-    if (eerstePersoon) {
-      await b.eval_(`location.hash = '#persoon/${eerstePersoon}'`);
-      await wachtOp('.persoon-naam');
-      await wacht(1000);
+    // persoon detail: iemand uit het midden van de boom, met gezin én tijdlijn
+    const midden = await b.eval_(`(async () => {
+      const o = await (await fetch('/api/overzicht')).json();
+      return o.midden || null;
+    })()`);
+    if (midden) {
+      await b.eval_(`location.hash = '#persoon/${midden}'`);
+      await wachtOp('.tijdlijn');
+      await wacht(1200);
       await schiet('persoon-desktop.png');
     }
 
@@ -117,7 +121,7 @@ fs.mkdirSync(UIT, { recursive: true });
     if (stamvader) {
       await b.eval_(`location.hash = '#persoon/${stamvader}'`);
       await wachtOp('.tijdlijn');
-      await wacht(1000);
+      await wacht(1100);
       await schiet('persoon-tijdlijn-desktop.png');
     }
 
