@@ -52,8 +52,8 @@ log "Node $(node -v)"
 if [ "$(readlink -f "$BRON")" != "$(readlink -f "$MAP" 2>/dev/null || echo "$MAP")" ]; then
   mkdir -p "$MAP"
   cp -a "$BRON/server.js" "$BRON/package.json" "$MAP/"
-  rm -rf "$MAP/public" "$MAP/scripts" "$MAP/deploy"
-  cp -a "$BRON/public" "$BRON/scripts" "$BRON/deploy" "$MAP/"
+  rm -rf "$MAP/public" "$MAP/scripts" "$MAP/deploy" "$MAP/lib"
+  cp -a "$BRON/public" "$BRON/scripts" "$BRON/deploy" "$BRON/lib" "$MAP/"
 fi
 mkdir -p "$MAP/data/media"
 id "$GEBRUIKER" >/dev/null 2>&1 || useradd --system --home "$MAP" --shell /usr/sbin/nologin "$GEBRUIKER"

@@ -34,8 +34,8 @@ bijwerken() {
   node --check "$map/server.js" || die "De nieuwe server.js heeft een syntaxfout; niets vervangen."
   mkdir -p "$MAP/data/media"
   cp -a "$map/server.js" "$map/package.json" "$MAP/"
-  rm -rf "$MAP/public" "$MAP/scripts"
-  cp -a "$map/public" "$map/scripts" "$MAP/"
+  rm -rf "$MAP/public" "$MAP/scripts" "$MAP/lib"
+  cp -a "$map/public" "$map/scripts" "$map/lib" "$MAP/"
   cp -a "$map/deploy/installeer.sh" "$MAP/deploy/installeer.sh" 2>/dev/null || true
   chown -R "$(stat -c %U "$MAP")" "$MAP"
   rm -rf "$tmp"

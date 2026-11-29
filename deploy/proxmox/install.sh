@@ -19,6 +19,8 @@ FILES=(
   "deploy/reset-wachtwoord.sh"
   "server.js"
   "package.json"
+  "lib/pdf.js"
+  "lib/drukwerk.js"
   "scripts/seed-demo.js"
   "public/index.html"
   "public/inloggen.html"
