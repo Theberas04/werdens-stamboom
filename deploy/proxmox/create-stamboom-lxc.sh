@@ -95,22 +95,59 @@ id_bezet() {
   return 1
 }
 
+# Proxmox weet zelf welke id vrij is: clusterbreed, inclusief VM's en inclusief
+# containers die even niet bereikbaar zijn. Dat is betrouwbaarder dan zelf tellen.
+vrije_id() {
+  local voorstel
+  voorstel="$(pvesh get /cluster/nextid 2>/dev/null | tr -d '"\''[:space:]' || true)"
+  if [ -n "$voorstel" ] && [ "$voorstel" -ge "${CTID_VANAF:-100}" ] 2>/dev/null; then
+    printf '%s' "$voorstel"
+    return 0
+  fi
+  voorstel="${CTID_VANAF:-100}"
+  while id_bezet "$voorstel"; do voorstel=$((voorstel + 1)); done
+  printf '%s' "$voorstel"
+}
+
 if [ -z "$CTID" ]; then
-  VANAF="${CTID_VANAF:-100}"
-  CTID="$VANAF"
-  while id_bezet "$CTID"; do CTID=$((CTID + 1)); done
+  CTID="$(vrije_id)"
 else
   if id_bezet "$CTID"; then
     die "Container of VM $CTID bestaat al; kies een andere id of laat CTID weg."
   fi
 fi
 
-log "Container $CTID aanmaken (Debian $DEBIAN_MAJOR, ${STATIC_IP:-DHCP})…"
-pct create "$CTID" "${SJABLOON_OPSLAG}:vztmpl/${TEMPLATE}" \
-  --hostname "$CT_HOSTNAME" --cores "$CORES" --memory "$MEMORY" --swap "$SWAP" \
-  --rootfs "${OPSLAG}:${DISK}" --net0 "$NET0" --nameserver "$DNS_SERVER" \
-  --unprivileged 1 --onboot 1 --ostype debian \
-  --description "Werdens Stamboom — familiegeschiedenis, zelf gehost"
+aanmaken() {
+  pct create "$1" "${SJABLOON_OPSLAG}:vztmpl/${TEMPLATE}" \
+    --hostname "$CT_HOSTNAME" --cores "$CORES" --memory "$MEMORY" --swap "$SWAP" \
+    --rootfs "${OPSLAG}:${DISK}" --net0 "$NET0" --nameserver "$DNS_SERVER" \
+    --unprivileged 1 --onboot 1 --ostype debian \
+    --description "Werdens Stamboom — familiegeschiedenis, zelf gehost"
+}
+
+# Mocht de id toch bezet blijken (Proxmox ziet soms iets wat wij niet zien),
+# dan schuift hij op in plaats van af te breken.
+pogingen=0
+while :; do
+  log "Container $CTID aanmaken (Debian $DEBIAN_MAJOR, ${STATIC_IP:-DHCP})…"
+  if UITVOER="$(aanmaken "$CTID" 2>&1)"; then
+    [ -n "$UITVOER" ] && printf '%s\n' "$UITVOER"
+    break
+  fi
+  printf '%s\n' "$UITVOER" >&2
+  case "$UITVOER" in
+    *"already exists"*)
+      [ "$pogingen" -lt 10 ] || die "Geen vrije container-id gevonden na 10 pogingen."
+      log "Id $CTID is bezet; volgende id proberen…"
+      CTID=$((CTID + 1))
+      pogingen=$((pogingen + 1))
+      ;;
+    *)
+      die "pct create mislukte (zie de melding hierboven)."
+      ;;
+  esac
+done
+
 if ! pct start "$CTID"; then
   warn "Container startte niet. Inspecteer met: pct start $CTID --debug"
   warn "Opruimen kan met: pct destroy $CTID (en daarna het sjabloon opnieuw downloaden)."
