@@ -1315,7 +1315,7 @@ async function api(req, res, pad, methode, url, s, ip = '') {
     if (body.bevestig !== true) return fout(res, 400, 'Bevestig eerst dat de app bijgewerkt mag worden.');
     let uitslag;
     try {
-      uitslag = await update.werkBij({ sha: schoon(body.sha, 40) });
+      uitslag = await update.werkBij({ sha: schoon(body.sha, 40), force: body.force === true });
     } catch (e) {
       logActie(s, 'update-mislukt', '', e.message, ip);
       return fout(res, e.status || 500, e.message || 'Bijwerken mislukte.');

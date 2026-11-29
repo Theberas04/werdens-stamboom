@@ -1787,7 +1787,27 @@ function koppelBijwerken() {
     } else {
       knop.disabled = true;
       knop.textContent = o.laatste ? 'Je bent bij' : 'Controleren…';
-      status.textContent = o.reden || `Nieuwste versie is ${o.laatste || o.huidig}.`;
+      status.innerHTML = o.reden
+        ? esc(o.reden)
+        : `Nieuwste versie is ${esc(o.laatste || o.huidig)}. Klopt dat niet? GitHub's cache loopt een `
+          + `paar minuten achter — <button class="knop knop-stil knop-klein" id="knop-toch">toch ophalen</button>`;
+      const toch = document.getElementById('knop-toch');
+      if (toch) {
+        toch.addEventListener('click', async () => {
+          if (!confirm('De nieuwste versie van main ophalen, ook als de versiecontrole zegt dat je bij bent?')) return;
+          toch.disabled = true;
+          toch.textContent = 'bezig…';
+          try {
+            const r = await api('/api/update', { method: 'POST', body: JSON.stringify({ bevestig: true, force: true }) });
+            meld(`Bijgewerkt naar ${r.naar}${r.herstart ? ' — de app herstart' : ''}.`, 'goed');
+            await wachtOpHerstart(r.naar);
+          } catch (e) {
+            meld(e.message || 'Bijwerken mislukte.', 'fout');
+            toch.disabled = false;
+            toch.textContent = 'toch ophalen';
+          }
+        });
+      }
     }
   };
 
