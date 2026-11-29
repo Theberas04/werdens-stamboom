@@ -4,47 +4,27 @@
 #   bash <(curl -fsSL https://raw.githubusercontent.com/Theberas04/werdens-stamboom/refs/heads/main/deploy/proxmox/install.sh)
 # Alleen ophalen en controleren, niets aanmaken:
 #   FETCH_ONLY=1 bash <(curl -fsSL …/install.sh)
+# Een vast nummer of adres:
+#   CTID=106 STATIC_IP=192.168.1.106/24 GATEWAY=192.168.1.1 bash <(curl -fsSL …/install.sh)
 set -euo pipefail
 REPO="${REPO:-Theberas04/werdens-stamboom}"
 BRANCH="${BRANCH:-main}"
-RAW_BASE="${RAW_BASE:-https://raw.githubusercontent.com/${REPO}/${BRANCH}}"
 TARGET_DIR="${TARGET_DIR:-/root/werdens-stamboom-proxmox}"
 FETCH_ONLY="${FETCH_ONLY:-0}"
-FILES=(
-  "deploy/proxmox/create-stamboom-lxc.sh"
-  "deploy/proxmox/provision-stamboom.sh"
-  "deploy/proxmox/update-from-github.sh"
-  "deploy/proxmox/README.md"
-  "deploy/installeer.sh"
-  "deploy/reset-wachtwoord.sh"
-  "server.js"
-  "package.json"
-  "lib/pdf.js"
-  "lib/drukwerk.js"
-  "lib/onderzoek.js"
-  "lib/update.js"
-  "scripts/seed-demo.js"
-  "public/index.html"
-  "public/inloggen.html"
-  "public/favicon.svg"
-  "public/manifest.webmanifest"
-  "public/sw.js"
-  "public/icon-192.png"
-  "public/icon-512.png"
-  "public/icon-512-maskable.png"
-  "public/apple-touch-icon.png"
-  "public/assets/werdens-media-logo.png"
-)
+SHA="${SHA:-}"
+
 log(){ printf '\033[1;36m==>\033[0m %s\n' "$*"; }
-# Vangt een vergeten bestand in FILES: server.js zegt zelf welke modules het nodig heeft.
+warn(){ printf '\033[1;33m[!]\033[0m %s\n' "$*" >&2; }
+die(){ printf '\033[1;31m[fout]\033[0m %s\n' "$*" >&2; exit 1; }
+
+# Vangt een vergeten bestand: server.js zegt zelf welke modules het nodig heeft.
 controleer_modules() {
   local map="$1" m
   [ -s "$map/server.js" ] || return 0
   for m in $(grep -oE "require\('\./lib/[a-z]+\.js'\)" "$map/server.js" | sed "s#require('./##; s#')##" | sort -u); do
-    [ -s "$map/$m" ] || die "server.js vraagt om $m, maar dat bestand is niet opgehaald; zet het in FILES."
+    [ -s "$map/$m" ] || die "server.js vraagt om $m, maar dat bestand ontbreekt in de download."
   done
 }
-die(){ printf '\033[1;31m[fout]\033[0m %s\n' "$*" >&2; exit 1; }
 
 if [ "$FETCH_ONLY" != 1 ]; then
   [ "$(id -u)" -eq 0 ] || die "Draai dit als root op de Proxmox-host."
@@ -52,29 +32,57 @@ if [ "$FETCH_ONLY" != 1 ]; then
   [ -e /etc/pve ] || die "/etc/pve ontbreekt: dit is geen Proxmox VE-host."
 fi
 command -v curl >/dev/null 2>&1 || die "curl ontbreekt; installeer curl en probeer opnieuw."
+command -v tar >/dev/null 2>&1 || die "tar ontbreekt; installeer tar en probeer opnieuw."
+
+TMP="$(mktemp -d /tmp/stamboom-install-XXXXXX)"
+trap 'rm -rf "$TMP"' EXIT
+
+# Eén archief in plaats van twintig losse bestanden: geen lijst die kan
+# verouderen en geen halve installatie als er één bestand mist. De commit-sha
+# komt uit de Atom-feed (geen api.github.com: 60 verzoeken per uur) en een
+# tarball van die sha verandert nooit meer — dus geen last van CDN-cache.
+log "Nieuwste versie bepalen ($REPO, $BRANCH)…"
+if [ -z "$SHA" ]; then
+  if curl -fsSL --retry 2 --max-time 30 "https://github.com/${REPO}/commits/${BRANCH}.atom" -o "$TMP/commits.atom" 2>/dev/null; then
+    SHA="$(grep -oE '[0-9a-f]{40}' "$TMP/commits.atom" | head -1 || true)"
+  fi
+fi
+if [ -n "$SHA" ]; then
+  ARCHIEF="https://codeload.github.com/${REPO}/tar.gz/${SHA}"
+  log "Ophalen: commit ${SHA:0:12}…"
+else
+  ARCHIEF="https://codeload.github.com/${REPO}/tar.gz/refs/heads/${BRANCH}"
+  warn "Kon de commit niet bepalen; ik haal de tak $BRANCH op."
+fi
+curl -fsSL --retry 3 --max-time 180 "$ARCHIEF" -o "$TMP/bron.tar.gz" \
+  || die "Downloaden mislukte. Is de repository openbaar?"
+[ -s "$TMP/bron.tar.gz" ] || die "Leeg archief ontvangen."
+tar -xzf "$TMP/bron.tar.gz" -C "$TMP" || die "Uitpakken mislukte."
+BRON="$(find "$TMP" -maxdepth 1 -mindepth 1 -type d | head -1)"
+[ -n "$BRON" ] && [ -f "$BRON/server.js" ] || die "Onverwachte inhoud in het archief."
+
+# Wat de installatie nodig heeft; docs/ (met de video) blijft thuis.
+log "Klaarzetten in $TARGET_DIR…"
+rm -rf "$TARGET_DIR"
 mkdir -p "$TARGET_DIR"
-log "Bestanden ophalen uit GitHub ($REPO, $BRANCH)…"
-for f in "${FILES[@]}"; do
-  out="$TARGET_DIR/$f"
-  mkdir -p "$(dirname "$out")"
-  # Cache-buster: ook kort na een push levert GitHub zo de nieuwste versie.
-  curl -fsSL --retry 3 --max-time 60 "$RAW_BASE/$f?cb=$(date +%s)" -o "$out" \
-    || die "Download mislukt: $f. Is de repository openbaar?"
-  [ -s "$out" ] || die "Leeg bestand ontvangen: $f"
+for deel in server.js package.json public scripts deploy; do
+  [ -e "$BRON/$deel" ] || die "$deel ontbreekt in het archief."
+  cp -a "$BRON/$deel" "$TARGET_DIR/"
 done
+
 grep -q "Werdens Stamboom" "$TARGET_DIR/public/index.html" || die "index.html lijkt geen Werdens Stamboom-app."
 grep -q '"display"' "$TARGET_DIR/public/manifest.webmanifest" || die "manifest.webmanifest is geen geldig webapp-manifest."
 grep -q 'pct create' "$TARGET_DIR/deploy/proxmox/create-stamboom-lxc.sh" || die "LXC-script lijkt onvolledig."
 grep -q 'Werdens Stamboom' "$TARGET_DIR/deploy/installeer.sh" || die "Installatiescript lijkt onvolledig."
 controleer_modules "$TARGET_DIR"
-for f in "$TARGET_DIR"/deploy/proxmox/*.sh "$TARGET_DIR/deploy/installeer.sh"; do
+for f in "$TARGET_DIR"/deploy/proxmox/*.sh "$TARGET_DIR"/deploy/*.sh; do
   bash -n "$f" || die "Syntaxfout in $f"
 done
-node -e '1' >/dev/null 2>&1 || true
-chmod +x "$TARGET_DIR"/deploy/proxmox/*.sh "$TARGET_DIR/deploy/installeer.sh"
+chmod +x "$TARGET_DIR"/deploy/proxmox/*.sh "$TARGET_DIR"/deploy/*.sh
+
 if [ "$FETCH_ONLY" = 1 ]; then
   log "FETCH_ONLY=1: de bestanden staan in $TARGET_DIR; er is niets geïnstalleerd."
-  ls -R "$TARGET_DIR" | head -40
+  find "$TARGET_DIR" -maxdepth 2 | sort | head -30
   exit 0
 fi
 cd "$TARGET_DIR/deploy/proxmox"
