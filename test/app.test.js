@@ -574,14 +574,14 @@ test('onderzoek: een dode voorouder levert voorstellen met score', async () => {
     method: 'POST',
     body: JSON.stringify({
       voornamen: 'Neeltje', tussenvoegsels: 'van', achternaam: 'Dool',
-      geslacht: 'v', geboortedatum: '', geboorteplaats: '', sterfdatum: '1930-01-01', sterfplaats: 'Axel',
+      geslacht: 'v', geboortedatum: '', geboorteplaats: 'Axel', sterfdatum: '1930-01-01', sterfplaats: 'Axel',
     }),
   });
   assert.strictEqual(r.status, 201);
   const id = r.data.id || r.data.persoon.id;
 
   nepBron([{
-    identifier: 'O1', pid: 'P9', personname: 'Neeltje van Dool', relationtype: 'Overledene',
+    identifier: 'O1', pid: 'P9', personname: 'Neeltje van Dool', relationtype: 'Kind',
     eventtype: 'Geboorte', eventdate: { day: 7, month: 2, year: 1899 },
     eventplace: ['Axel'], archive: 'Regionaal Archief', sourcetype: 'BS Overlijden',
     url: 'https://www.openarchieven.nl/o:1', sourcetype2: '',
