@@ -447,8 +447,9 @@ async function toonOverzicht() {
   <section class="hero">
     <div class="klein" style="letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:#1e73be">Familiearchief</div>
     <h1>De stamboom van ${esc(naamFamilie)}</h1>
-    <p class="ondertitel">${o.van && o.tot ? `${o.van} – ${o.tot}. ` : ''}Zeven generaties, ${o.totaal} personen,
-      met de akten, foto’s en verhalen die erbij horen. Alles staat op je eigen server.</p>
+    <p class="ondertitel">${o.totaal === 0
+      ? 'Begin met je familiegeschiedenis: voeg de eerste persoon toe of importeer een GEDCOM-bestand.'
+      : `${o.van && o.tot ? `${o.van} – ${o.tot}. ` : ''}${o.totaal} personen, met de akten, foto’s en verhalen die erbij horen. Alles staat op je eigen server.`}</p>
     <div class="hero-acties">
       <a class="knop" href="#stamboom">Bekijk de stamboom</a>
       <a class="knop knop-zacht" href="#personen">Alle personen</a>
@@ -463,6 +464,16 @@ async function toonOverzicht() {
       <div class="stat"><b>${o.van && o.tot ? o.tot - o.van : '—'}</b><span>jaar overspanning</span></div>
     </div>
   </section>
+
+  ${o.totaal === 0 ? `<section class="kaart" style="margin-bottom:16px;border-color:#cbe4fb;background:linear-gradient(135deg,#fff,#f4faff)">
+    <h2>Nog geen personen</h2>
+    <p class="klein" style="max-width:70ch">Begin met jezelf of met de oudste voorouder die je kent, of importeer een
+      GEDCOM-bestand uit MyHeritage, Aldfaer of Ancestry. Relaties, gebeurtenissen en foto's voeg je daarna toe.</p>
+    <div class="chips" style="margin-top:12px">
+      <a class="knop" href="#beheer">Eerste persoon toevoegen</a>
+      <a class="knop knop-zacht" href="#beheer">GEDCOM importeren</a>
+    </div>
+  </section>` : ''}
 
   <div class="raster twee">
     <div>
