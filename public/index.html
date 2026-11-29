@@ -1111,6 +1111,7 @@ const ACTIE_LABELS = {
   'partnerschap-toegevoegd': 'Partnerschap toegevoegd',
   'onderzoek-gezocht': 'In archieven gezocht', 'onderzoek-overnemen': 'Vondst overgenomen',
   'onderzoek-negeren': 'Vondst genegeerd',
+  update: 'Bijgewerkt', 'update-mislukt': 'Bijwerken mislukt', 'update-terug': 'Teruggezet',
 };
 const rolKort = { beheerder: 'Beheerder', bijdrager: 'Bijdrager', kijker: 'Kijker' };
 
@@ -1220,7 +1221,7 @@ async function toonBeheer() {
   }
   app.innerHTML = `
   <div class="kop-rij"><div><h1>Beheer</h1><p>Voeg personen, relaties, bronnen en foto's toe. Alles wat wijzigt staat in het logboek.</p></div></div>
-  <div class="beheer-grid">${drukwerkHtml()}
+  <div class="beheer-grid">${drukwerkHtml()}${bijwerkenHtml()}
 
     <section class="kaart" id="paneel-persoon">
       <div class="kaart-kop"><h2 id="persoon-titel">Nieuwe persoon</h2>
@@ -1358,6 +1359,7 @@ async function toonBeheer() {
   koppelBeheer(keuzes);
   koppelDrukwerk();
   koppelMijnWachtwoord();
+  koppelBijwerken();
   if (ik.mag_beheren) {
     koppelGebruikers();
     laadLogboek();
@@ -1723,6 +1725,112 @@ async function laadGebruikers() {
         laadGebruikers();
       } catch (e) { meld(e.message, 'fout'); }
     });
+  });
+}
+
+function bijwerkenHtml() {
+  return `<section class="kaart" id="kaart-bijwerken">
+    <div class="kaart-kop"><h2>Bijwerken</h2><span class="klein" id="bijwerken-huidig"></span></div>
+    <p class="klein" style="max-width:66ch;margin:0 0 12px">De app haalt de nieuwste versie van GitHub,
+      controleert hem, bewaart de huidige en herstart zichzelf. Je gegevens blijven staan: alleen de
+      programmamap wordt vervangen, nooit de database of de foto's.</p>
+    <div class="knoppenrij" style="align-items:center;gap:10px">
+      <button class="knop" id="knop-bijwerken" disabled>Controleren…</button>
+      <span class="klein" id="bijwerken-status"></span>
+    </div>
+    <p class="klein" id="bijwerken-terug" style="margin:12px 0 0;display:none">
+      Iets stuk? <button class="knop knop-stil knop-klein" id="knop-terug">Terug naar de vorige versie</button>
+    </p>
+  </section>`;
+}
+
+function koppelBijwerken() {
+  const knop = document.getElementById('knop-bijwerken');
+  if (!knop) return;
+  const status = document.getElementById('bijwerken-status');
+  const huidig = document.getElementById('bijwerken-huidig');
+  const terugvak = document.getElementById('bijwerken-terug');
+  let stand = null;
+
+  const wachtOpHerstart = async (verwacht) => {
+    status.textContent = 'Bezig met herstarten…';
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      try {
+        const r = await fetch('/api/versie', { cache: 'no-store' });
+        if (!r.ok) continue;
+        const d = await r.json();
+        if (!verwacht || d.versie === verwacht) { location.reload(); return; }
+        status.textContent = `Nog op ${d.versie}…`;
+      } catch { /* de app is even weg; dat hoort bij een herstart */ }
+    }
+    status.textContent = 'De app lijkt niet terug te komen. Ververs de pagina of kijk in het logboek.';
+  };
+
+  const toon = (o) => {
+    stand = o;
+    huidig.textContent = `versie ${o.huidig}`;
+    if (o.terug) {
+      terugvak.style.display = 'block';
+      terugvak.firstChild.textContent = `Iets stuk? (vorige versie ${o.terug} bewaard) `;
+    }
+    if (!o.kan) {
+      knop.disabled = true;
+      knop.textContent = 'Niet beschikbaar';
+      status.textContent = o.reden || '';
+      return;
+    }
+    if (o.beschikbaar) {
+      knop.disabled = false;
+      knop.textContent = `Bijwerken naar ${o.laatste}`;
+      status.textContent = `Versie ${o.laatste} staat klaar${o.datum ? ' (' + datum(o.datum.slice(0, 10)) + ')' : ''}.`;
+    } else {
+      knop.disabled = true;
+      knop.textContent = o.laatste ? 'Je bent bij' : 'Controleren…';
+      status.textContent = o.reden || `Nieuwste versie is ${o.laatste || o.huidig}.`;
+    }
+  };
+
+  api('/api/update').then(toon).catch((e) => {
+    knop.disabled = true;
+    knop.textContent = 'Niet beschikbaar';
+    status.textContent = e.message || 'Kon de versie niet controleren.';
+  });
+
+  knop.addEventListener('click', async () => {
+    if (!stand) return;
+    if (!confirm(`Bijwerken naar ${stand.laatste}? De app herstart daarna vanzelf; je gegevens blijven staan.`)) return;
+    knop.disabled = true;
+    knop.textContent = 'Bezig met bijwerken…';
+    status.textContent = 'Ophalen, controleren en vervangen…';
+    try {
+      const r = await api('/api/update', { method: 'POST', body: JSON.stringify({ bevestig: true }) });
+      if (r.ongewijzigd && !r.herstart) {
+        meld(`Al op de nieuwste versie (${r.naar}).`, 'goed');
+        knop.textContent = 'Je bent bij';
+        return;
+      }
+      meld(`Bijgewerkt naar ${r.naar}${r.herstart ? ' — de app herstart' : ''}.`, 'goed');
+      await wachtOpHerstart(r.naar);
+    } catch (e) {
+      meld(e.message || 'Bijwerken mislukte.', 'fout');
+      knop.disabled = false;
+      knop.textContent = stand && stand.laatste ? `Bijwerken naar ${stand.laatste}` : 'Opnieuw proberen';
+      status.textContent = '';
+    }
+  });
+
+  document.getElementById('knop-terug').addEventListener('click', async (e) => {
+    if (!confirm('Terug naar de vorige versie? De app herstart daarna vanzelf.')) return;
+    e.target.disabled = true;
+    try {
+      const r = await api('/api/update/terug', { method: 'POST', body: '{}' });
+      meld(`Teruggezet naar ${r.naar} — de app herstart.`, 'goed');
+      await wachtOpHerstart(r.naar);
+    } catch (err) {
+      meld(err.message || 'Terugzetten mislukte.', 'fout');
+      e.target.disabled = false;
+    }
   });
 }
 

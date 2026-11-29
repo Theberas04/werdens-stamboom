@@ -12,6 +12,7 @@ const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const drukwerk = require('./lib/drukwerk');
 const onderzoek = require('./lib/onderzoek');
+const update = require('./lib/update');
 
 const MAP = __dirname;
 const DATA = process.env.DATA_DIR || path.join(MAP, 'data');
@@ -870,6 +871,10 @@ function zoekPersonen({ q = '', geslacht = '', levend = '', sorteer = 'naam', li
   return { totaal, personen: rijen.map(leesPersoon) };
 }
 
+// Zonder systemd (of in tests) herstarten we niet: dan blijft het antwoord geldig
+// en is er niets dat het proces onder de voeten wegtrekt.
+const MAG_HERSTARTEN = process.env.STAMBOOM_GEEN_HERSTART !== '1' && !process.env.NODE_TEST_CONTEXT;
+
 async function verwerk(req, res) {
   const ip = req.socket.remoteAddress || '';
   let url;
@@ -1295,6 +1300,48 @@ async function api(req, res, pad, methode, url, s, ip = '') {
     const body = await leesBody(req);
     logActie(s, 'onderzoek-negeren', p.naam, schoon((body.vondst || {}).naam, 200), ip);
     return json(res, 200, { ok: true });
+  }
+
+  /* ---- zelf bijwerken ---- */
+  if (pad === '/api/update' && methode === 'GET') {
+    const nee = eisBeheerder(res, s);
+    if (nee) return nee;
+    return json(res, 200, await update.overzicht());
+  }
+  if (pad === '/api/update' && methode === 'POST') {
+    const nee = eisBeheerder(res, s);
+    if (nee) return nee;
+    const body = await leesBody(req, 4096);
+    if (body.bevestig !== true) return fout(res, 400, 'Bevestig eerst dat de app bijgewerkt mag worden.');
+    let uitslag;
+    try {
+      uitslag = await update.werkBij({ sha: schoon(body.sha, 40) });
+    } catch (e) {
+      logActie(s, 'update-mislukt', '', e.message, ip);
+      return fout(res, e.status || 500, e.message || 'Bijwerken mislukte.');
+    }
+    logActie(s, 'update', `naar ${uitslag.naar}`, uitslag.sha || '', ip);
+    if (!uitslag.ongewijzigd && MAG_HERSTARTEN) {
+      // Eerst antwoorden, dan stoppen: systemd (Restart=always) start de nieuwe code.
+      setTimeout(() => { console.log('[stamboom] herstart na bijwerken naar', uitslag.naar); process.exit(0); }, 900);
+      uitslag.herstart = true;
+    } else {
+      uitslag.herstart = false;
+    }
+    return json(res, 200, uitslag);
+  }
+  if (pad === '/api/update/terug' && methode === 'POST') {
+    const nee = eisBeheerder(res, s);
+    if (nee) return nee;
+    let uitslag;
+    try {
+      uitslag = await update.draaiTerug();
+    } catch (e) {
+      return fout(res, e.status || 500, e.message || 'Terugzetten mislukte.');
+    }
+    logActie(s, 'update-terug', `naar ${uitslag.naar}`, '', ip);
+    if (MAG_HERSTARTEN) setTimeout(() => process.exit(0), 900);
+    return json(res, 200, { ...uitslag, herstart: MAG_HERSTARTEN });
   }
 
   if (pad === '/api/gebruikers' && methode === 'GET') {

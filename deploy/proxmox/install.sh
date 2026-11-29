@@ -21,6 +21,8 @@ FILES=(
   "package.json"
   "lib/pdf.js"
   "lib/drukwerk.js"
+  "lib/onderzoek.js"
+  "lib/update.js"
   "scripts/seed-demo.js"
   "public/index.html"
   "public/inloggen.html"
@@ -34,6 +36,14 @@ FILES=(
   "public/assets/werdens-media-logo.png"
 )
 log(){ printf '\033[1;36m==>\033[0m %s\n' "$*"; }
+# Vangt een vergeten bestand in FILES: server.js zegt zelf welke modules het nodig heeft.
+controleer_modules() {
+  local map="$1" m
+  [ -s "$map/server.js" ] || return 0
+  for m in $(grep -oE "require\('\./lib/[a-z]+\.js'\)" "$map/server.js" | sed "s#require('./##; s#')##" | sort -u); do
+    [ -s "$map/$m" ] || die "server.js vraagt om $m, maar dat bestand is niet opgehaald; zet het in FILES."
+  done
+}
 die(){ printf '\033[1;31m[fout]\033[0m %s\n' "$*" >&2; exit 1; }
 
 if [ "$FETCH_ONLY" != 1 ]; then
@@ -56,6 +66,7 @@ grep -q "Werdens Stamboom" "$TARGET_DIR/public/index.html" || die "index.html li
 grep -q '"display"' "$TARGET_DIR/public/manifest.webmanifest" || die "manifest.webmanifest is geen geldig webapp-manifest."
 grep -q 'pct create' "$TARGET_DIR/deploy/proxmox/create-stamboom-lxc.sh" || die "LXC-script lijkt onvolledig."
 grep -q 'Werdens Stamboom' "$TARGET_DIR/deploy/installeer.sh" || die "Installatiescript lijkt onvolledig."
+controleer_modules "$TARGET_DIR"
 for f in "$TARGET_DIR"/deploy/proxmox/*.sh "$TARGET_DIR/deploy/installeer.sh"; do
   bash -n "$f" || die "Syntaxfout in $f"
 done

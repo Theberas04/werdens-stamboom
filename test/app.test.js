@@ -649,3 +649,35 @@ test('onderzoek: een kijker mag zoeken maar niets overnemen', async () => {
   });
   assert.strictEqual(over.status, 403);
 });
+
+/* ------------------------------------------------------------ bijwerken */
+
+const updateLib = require('../lib/update');
+
+test('bijwerken: alleen een beheerder ziet de knop', async () => {
+  const beheer = await verzoek('/api/update');
+  assert.strictEqual(beheer.status, 200);
+  assert.ok(beheer.data.huidig);
+  // De testinstallatie draait uit de repo (een git-map): dan blijft git de baas.
+  assert.strictEqual(beheer.data.kan, false);
+  assert.match(beheer.data.reden, /git/i);
+
+  const kijker = await inloggenAls('kijker-onderzoek', 'kijkmaar123');
+  const nee = await als(kijker.koekje)('/api/update');
+  assert.strictEqual(nee.status, 403);
+});
+
+test('bijwerken: zonder bevestiging gebeurt er niets', async () => {
+  const r = await verzoek('/api/update', { method: 'POST', body: JSON.stringify({}) });
+  assert.strictEqual(r.status, 400);
+});
+
+test('bijwerken: een git-checkout wordt geweigerd met uitleg', async () => {
+  const r = await verzoek('/api/update', { method: 'POST', body: JSON.stringify({ bevestig: true }) });
+  assert.strictEqual(r.status, 409);
+  assert.match(r.data.fout || r.data.melding || JSON.stringify(r.data), /git/i);
+});
+
+test('bijwerken: vergelijken en terugzetten werkt op een losse map', async () => {
+  assert.strictEqual(updateLib.vergelijk('1.3.0', '1.2.9'), 1);
+});

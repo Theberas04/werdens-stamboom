@@ -136,6 +136,30 @@ In de demo is één persoon niet fictief: **Aalbert Willem van Dalen** († 27 j
 komt uit een echte akte van het Stadsarchief Rotterdam. Open hem en druk op *Zoek in archieven* om te
 zien hoe de app diezelfde akte terugvindt — 100%, met de bron erbij.
 
+## Bijwerken vanuit de app
+
+In **Beheer → Bijwerken** staat welke versie er draait, welke op GitHub klaarstaat, en één knop om bij te
+werken. De app haalt de nieuwste versie als tarball van `codeload.github.com`, pakt hem uit in een
+tijdelijke map, en controleert **eerst** alle JavaScript met `node --check`. Klopt er iets niet, dan wordt
+er niets vervangen en zie je de fout in het scherm en in het logboek.
+
+Daarna bewaart hij de huidige versie in `.vorige/`, vervangt `server.js`, `package.json`, `public/`,
+`lib/`, `scripts/` en `deploy/`, en stopt het proces. systemd start de dienst opnieuw
+(`Restart=always`), dus de app komt meteen terug op de nieuwe versie — zonder root, zonder `systemctl`,
+zonder vastgelopen update. `data/` (database en foto's) wordt nooit aangeraakt.
+
+- **Iets stuk?** In dezelfde kaart staat *Terug naar de vorige versie*: die zet de bewaarde kopie terug
+  en herstart opnieuw.
+- **Git-checkout?** Draait de map uit een git-repo (zoals op de ontwikkelmachine), dan weigert de app en
+  zegt hij dat je `git pull` moet doen. Anders zou een update je werkboom overschrijven.
+- **Alleen een beheerder.** Lezen en zoeken mag iedereen; bijwerken staat achter het beheerdersaccount en
+  komt in het logboek.
+- **Zonder internet** blijft de app gewoon werken: de controle mislukt, en er staat dan een reden in
+  plaats van een knop.
+
+Op de Proxmox-host blijft `deploy/proxmox/update-from-github.sh <ctid>` bestaan voor het geval de app
+zelf niet meer start; die doet hetzelfde maar dan van buitenaf.
+
 ## Installeren op Proxmox
 
 Eén commando op de Proxmox-host (als root). Het maakt een unprivileged Debian-LXC, installeert Node 22,
@@ -220,6 +244,7 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
 | `GET /api/onderzoek/:id?force=1` | zelf zoeken in Open Archieven, met score per vondst |
 | `POST /api/onderzoek/:id/overnemen`, `POST /api/onderzoek/:id/negeren` | vondst overnemen of laten liggen |
 | `GET/POST /api/gebruikers`, `PATCH/DELETE /api/gebruikers/:id` | accounts en rollen (beheerder) |
+| `GET /api/update`, `POST /api/update`, `POST /api/update/terug` | zelf bijwerken (beheerder) |
 | `GET /api/logboek?limit=&gebruiker=&actie=` | logboek (beheerder) |
 | `POST /api/mijn-wachtwoord` | eigen wachtwoord wijzigen |
 | `GET /media/:bestand` | foto's, alleen met sessie |
