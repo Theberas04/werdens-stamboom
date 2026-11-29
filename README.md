@@ -56,7 +56,8 @@ een interactieve stamboom — met GEDCOM-import en -export, zodat je nergens vas
 
 | Logboek | Kwartierstaat-poster (A3) |
 |---|---|
-| ![Logboek](docs/img/logboek-desktop.png) | ![Kwartierstaat](docs/img/kwartierstaat-a3.png) |
+| ![Logboek](docs/img/logboek-desktop.png) | ![Bijwerken](docs/img/bijwerken-desktop.png) |
+| ![Kwartierstaat](docs/img/kwartierstaat-a3.png) | |
 
 | Familieboek (PDF) | |
 |---|---|

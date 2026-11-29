@@ -133,6 +133,14 @@ fs.mkdirSync(UIT, { recursive: true });
     await wachtOp('#form-persoon');
     await wacht(1100);
     await schiet('beheer-desktop.png');
+    // de bijwerk-kaart, los in beeld
+    if (await b.eval_('!!document.getElementById("kaart-bijwerken")')) {
+      await wacht(1200);
+      await b.eval_(`(() => { const k = document.getElementById('kaart-bijwerken');
+        k.scrollIntoView({ block: 'center' }); return 1; })()`);
+      await wacht(500);
+      await schiet('bijwerken-desktop.png');
+    }
 
     // gebruikers en rollen
     await wachtOp('#gebruikers-lijst [data-account]');
