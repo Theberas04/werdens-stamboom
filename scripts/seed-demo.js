@@ -88,6 +88,10 @@ const P = [
   { k: 'nora1', v: 'Nora', a: 'van Dalen', g: 'v', r: 'Nora', geb: '2015-10-23', gp: 'Deventer', b: '' },
   { k: 'tim1', v: 'Tim', a: 'Prins', g: 'm', r: 'Tim', geb: '2010-01-19', gp: 'Utrecht', b: '' },
   { k: 'sofie1', v: 'Sofie', a: 'Prins', g: 'v', r: 'Sofie', geb: '2013-09-06', gp: 'Utrecht', b: '' },
+  // Deze ene persoon komt uit een échte akte (Stadsarchief Rotterdam), zodat je de
+  // archiefzoeker op een echte bron kunt proberen. De rest van de familie is fictief.
+  { k: 'aalbert1', v: 'Aalbert Willem', a: 'van Dalen', g: 'm', r: 'Aalbert', geb: '', gp: '', st: '1871-01-27', sp: 'Rotterdam', b: '',
+    bio: 'Overleden in Rotterdam, 27 januari 1871. Zijn gegevens komen uit een echte akte van het Stadsarchief Rotterdam — open deze persoon en druk op "Zoek in archieven" om te zien hoe de app die akte zelf terugvindt.' },
 ];
 
 const HUWELIJKEN = [
@@ -289,6 +293,17 @@ for (const [a, b, datum, plaats] of HUWELIJKEN) {
   geb.run(id(a), 'huwelijk', datum, plaats, oms, bronIds[0]);
   geb.run(id(b), 'huwelijk', datum, plaats, `Huwelijk met ${P.find((x) => x.k === a).v} ${P.find((x) => x.k === a).a}`, bronIds[0]);
 }
+
+// De echte akte bij de ene niet-fictieve persoon.
+const bronAkte = Number(bron.run(
+  'BS Overlijden — Aalbert Willem van Dalen',
+  'archief', 'Stadsarchief Rotterdam', '1871',
+  'https://www.openarchieven.nl/srt:0BED6749-26CE-4950-98B2-FCC07B7D7D7E',
+  'Stadsarchief Rotterdam',
+  'Aalbert Willem van Dalen (Overledene) · Overlijden · 27-01-1871 · Rotterdam',
+).lastInsertRowid);
+geb.run(id('aalbert1'), 'overlijden', '1871-01-27', 'Rotterdam', 'Overlijden — Stadsarchief Rotterdam', bronAkte);
+relatie.run('ouder', id('willem1'), id('aalbert1'), 'vader', '', '', '');
 
 // Fotoalbum: dezelfde portretten ook als groepsfoto-notitie bij de stamouders
 const fotos = db.prepare('INSERT INTO fotos (persoon_id, bestand, bijschrift, jaar, volgorde) VALUES (?,?,?,?,?)');

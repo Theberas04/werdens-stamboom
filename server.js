@@ -11,6 +11,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const drukwerk = require('./lib/drukwerk');
+const onderzoek = require('./lib/onderzoek');
 
 const MAP = __dirname;
 const DATA = process.env.DATA_DIR || path.join(MAP, 'data');
@@ -1239,6 +1240,63 @@ async function api(req, res, pad, methode, url, s, ip = '') {
   }
 
   /* ---- gebruikers & rollen ---- */
+  /* ---- onderzoek: zelf zoeken in open archieven ---- */
+  const mOnderzoek = pad.match(/^\/api\/onderzoek\/(\d+)$/);
+  if (mOnderzoek && methode === 'GET') {
+    const p = persoon(Number(mOnderzoek[1]));
+    if (!p) return fout(res, 404, 'Persoon niet gevonden');
+    const uitslag = await onderzoek.zoek(p, { force: url.searchParams.get('force') === '1' });
+    logActie(s, 'onderzoek-gezocht', p.naam, `${uitslag.vondsten.length} vondsten bij ${uitslag.bron}`, ip);
+    return json(res, 200, uitslag);
+  }
+  const mOvernemen = pad.match(/^\/api\/onderzoek\/(\d+)\/overnemen$/);
+  if (mOvernemen && methode === 'POST') {
+    const p = persoon(Number(mOvernemen[1]));
+    if (!p) return fout(res, 404, 'Persoon niet gevonden');
+    const body = await leesBody(req);
+    const v = body.vondst || {};
+    if (!schoon(v.naam) || !schoon(v.eventtype)) return fout(res, 400, 'Onvolledige vondst');
+    if (onderzoek.lijktLevend(p)) return fout(res, 403, 'Levende personen worden niet opgezocht.');
+    const vondst = {
+      identifier: schoon(v.identifier, 120),
+      naam: schoon(v.naam, 200),
+      rol: schoon(v.rol, 60),
+      soort: schoon(v.soort, 40),
+      eventtype: schoon(v.eventtype, 60),
+      datum: schoon(v.datum, 20),
+      plaats: schoon(v.plaats, 200),
+      archief: schoon(v.archief, 200),
+      brontype: schoon(v.brontype, 80),
+      url: schoon(v.url, 500),
+    };
+    const voorstel = onderzoek.bouwVoorstel(vondst, p);
+    const b = db.prepare(`INSERT INTO bronnen (titel, soort, auteur, jaar, url, bewaarplaats, citaat) VALUES (?,?,?,?,?,?,?)`)
+      .run(voorstel.bron.titel, voorstel.bron.soort, voorstel.bron.auteur, voorstel.bron.jaar,
+        voorstel.bron.url, voorstel.bron.bewaarplaats, voorstel.bron.citaat);
+    db.prepare(`INSERT INTO gebeurtenissen (persoon_id, soort, datum, plaats, omschrijving, bron_id) VALUES (?,?,?,?,?,?)`)
+      .run(p.id, voorstel.gebeurtenis.soort, voorstel.gebeurtenis.datum, voorstel.gebeurtenis.plaats,
+        voorstel.gebeurtenis.omschrijving, Number(b.lastInsertRowid));
+    const velden = Object.entries(voorstel.velden);
+    if (velden.length) {
+      db.prepare(`UPDATE personen SET ${velden.map(([k]) => `${k} = ?`).join(', ')}, gewijzigd = ? WHERE id = ?`)
+        .run(...velden.map(([, w]) => w), nu(), p.id);
+    }
+    logActie(s, 'onderzoek-overnemen', p.naam, `${vondst.eventtype} ${vondst.datum} — ${vondst.archief}`.trim(), ip);
+    return json(res, 200, {
+      ok: true,
+      velden: Object.keys(voorstel.velden),
+      persoon: persoonVolledig(p.id),
+    });
+  }
+  const mNegeren = pad.match(/^\/api\/onderzoek\/(\d+)\/negeren$/);
+  if (mNegeren && methode === 'POST') {
+    const p = persoon(Number(mNegeren[1]));
+    if (!p) return fout(res, 404, 'Persoon niet gevonden');
+    const body = await leesBody(req);
+    logActie(s, 'onderzoek-negeren', p.naam, schoon((body.vondst || {}).naam, 200), ip);
+    return json(res, 200, { ok: true });
+  }
+
   if (pad === '/api/gebruikers' && methode === 'GET') {
     const nee = eisBeheerder(res, s);
     if (nee) return nee;

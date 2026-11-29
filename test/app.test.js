@@ -559,3 +559,93 @@ test('de PDF-opmaak rekent met echte tekstbreedtes', () => {
   assert.strictEqual(mooieDatum('1831'), '1831');
   assert.strictEqual(jarenVan({ geboortedatum: '1831-03-14', sterfdatum: '1899-02-02' }), '1831–1899');
 });
+
+/* ---------------------------------------------------------- onderzoek */
+
+const onderzoek = require('../lib/onderzoek');
+
+function nepBron(docs) {
+  onderzoek.stelZoeker(async () => ({ ok: true, json: async () => ({ response: { number_found: docs.length, docs } }) }));
+  onderzoek.cache.clear();
+}
+
+test('onderzoek: een dode voorouder levert voorstellen met score', async () => {
+  const r = await verzoek('/api/personen', {
+    method: 'POST',
+    body: JSON.stringify({
+      voornamen: 'Neeltje', tussenvoegsels: 'van', achternaam: 'Dool',
+      geslacht: 'v', geboortedatum: '', geboorteplaats: '', sterfdatum: '1930-01-01', sterfplaats: 'Axel',
+    }),
+  });
+  assert.strictEqual(r.status, 201);
+  const id = r.data.id || r.data.persoon.id;
+
+  nepBron([{
+    identifier: 'O1', pid: 'P9', personname: 'Neeltje van Dool', relationtype: 'Overledene',
+    eventtype: 'Geboorte', eventdate: { day: 7, month: 2, year: 1899 },
+    eventplace: ['Axel'], archive: 'Regionaal Archief', sourcetype: 'BS Overlijden',
+    url: 'https://www.openarchieven.nl/o:1', sourcetype2: '',
+  }]);
+
+  const u = await verzoek(`/api/onderzoek/${id}`);
+  assert.strictEqual(u.status, 200);
+  assert.strictEqual(u.data.mag, true);
+  assert.strictEqual(u.data.vondsten.length, 1);
+  assert.ok(u.data.vondsten[0].score > 50, 'naam en plaats kloppen, dus boven de drempel');
+  assert.match(u.data.licentie, /citeren/i);
+
+  // overnemen: gebeurtenis + bron erbij, en het lege veld ingevuld
+  const o1 = await verzoek(`/api/onderzoek/${id}/overnemen`, {
+    method: 'POST', body: JSON.stringify({ vondst: u.data.vondsten[0] }),
+  });
+  assert.strictEqual(o1.status, 200);
+  assert.ok(o1.data.velden.includes('geboortedatum'), 'geboortedatum was leeg en wordt ingevuld');
+  const p = await verzoek(`/api/personen/${id}`);
+  assert.strictEqual(p.data.persoon.geboortedatum, '1899-02-07');
+  assert.ok(p.data.gebeurtenissen.some((g) => g.soort === 'geboorte' && g.bron_titel));
+  assert.ok(p.data.bronnen.some((b) => /openarchieven/.test(b.url)));
+
+  const log = await verzoek('/api/logboek?limit=50&actie=onderzoek');
+  assert.ok(log.data.regels.some((x) => x.actie === 'onderzoek-overnemen'));
+});
+
+test('onderzoek: levende personen worden overgeslagen', async () => {
+  const r = await verzoek('/api/personen', {
+    method: 'POST',
+    body: JSON.stringify({ voornamen: 'Jong', achternaam: 'Iemand', geslacht: 'm', geboortedatum: '1994-05-05' }),
+  });
+  const id = r.data.id || r.data.persoon.id;
+  const u = await verzoek(`/api/onderzoek/${id}?force=1`);
+  assert.strictEqual(u.status, 200);
+  assert.strictEqual(u.data.mag, false);
+  assert.deepEqual(u.data.vondsten, []);
+
+  const o1 = await verzoek(`/api/onderzoek/${id}/overnemen`, {
+    method: 'POST',
+    body: JSON.stringify({ vondst: { naam: 'Jong Iemand', eventtype: 'Geboorte', soort: 'geboorte', datum: '1994-05-05' } }),
+  });
+  assert.strictEqual(o1.status, 403);
+});
+
+test('onderzoek: onvolledige vondst wordt geweigerd', async () => {
+  const r = await verzoek(`/api/onderzoek/${persoonA.id}/overnemen`, {
+    method: 'POST', body: JSON.stringify({ vondst: { naam: '' } }),
+  });
+  assert.strictEqual(r.status, 400);
+});
+
+test('onderzoek: een kijker mag zoeken maar niets overnemen', async () => {
+  const beheer = await inloggenAls('beheerder', 'testwachtwoord123');
+  const nieuw = await als(beheer.koekje)('/api/gebruikers', {
+    method: 'POST', body: JSON.stringify({ naam: 'kijker-onderzoek', wachtwoord: 'kijkmaar123', rol: 'kijker' }),
+  });
+  assert.strictEqual(nieuw.status, 201);
+  const kijker = await inloggenAls('kijker-onderzoek', 'kijkmaar123');
+  const zoek = await als(kijker.koekje)(`/api/onderzoek/${persoonA.id}?force=1`);
+  assert.strictEqual(zoek.status, 200);
+  const over = await als(kijker.koekje)(`/api/onderzoek/${persoonA.id}/overnemen`, {
+    method: 'POST',
+    body: JSON.stringify({ vondst: { naam: 'Willem van Dalen', eventtype: 'Geboorte', soort: 'geboorte', datum: '1867' } }),
+  });
+  assert.strictEqual(over.status, 403);
+});

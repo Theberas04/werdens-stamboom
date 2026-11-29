@@ -26,6 +26,9 @@ een interactieve stamboom — met GEDCOM-import en -export, zodat je nergens vas
 - **Drukwerk** — een kwartierstaat-poster (A3 of A4, liggend of staand) en een familieboek (A4, met
   omslag, inhoudsopgave, per generatie de verhalen, de levensloop en de bronnen) als PDF, op de
   server gemaakt zonder browser of externe bibliotheek.
+- **Onderzoek in archieven** — de app zoekt zelf in de indexen van Open Archieven (dertig Nederlandse
+  archieven) naar akten bij een persoon, en legt de vondsten als voorstel klaar: met rol, datum, plaats,
+  archief, een zekerheidsscore en een link naar de akte. Niets wordt automatisch overgenomen.
 - **Accounts en rollen** — kijker (leest), bijdrager (voegt toe en wijzigt), beheerder (alles,
   inclusief accounts, instellingen en GEDCOM-import). Ieder account heeft een eigen wachtwoord.
 - **Logboek** — wie logde in, wie wijzigde welke persoon, wie uploadde of verwijderde iets, en welke
@@ -57,7 +60,7 @@ een interactieve stamboom — met GEDCOM-import en -export, zodat je nergens vas
 
 | Familieboek (PDF) | |
 |---|---|
-| ![Familieboek](docs/img/familieboek-pagina.png) | |
+| ![Familieboek](docs/img/familieboek-pagina.png) | ![Onderzoek in archieven](docs/img/onderzoek-desktop.png) |
 
 | Mobiel: overzicht | Mobiel: persoon |
 |---|---|
@@ -99,6 +102,39 @@ In **Beheer → Drukwerk** kies je een vertrekpunt en het aantal generaties:
 De PDF's worden door `lib/pdf.js` geschreven (lettertypen, kaders, lijnen, JPEG/PNG-foto's) — geen
 hoofdloze browser, geen LaTeX, geen npm-pakket nodig. Wat de PDF niet kan (WebP, SVG) wordt overgeslagen
 en de camee met initialen komt daarvoor in de plaats.
+
+## Onderzoek in archieven
+
+Onderaan de persoonspagina staat **Onderzoek in archieven**. Eén klik en de app vraagt bij
+[Open Archieven](https://www.openarchieven.nl) naar akten van geboorte, huwelijk en overlijden, met de
+naam in de schrijfwijzen die je in indexen tegenkomt (met en zonder tussenvoegsel, ij/y) en de plaats
+erbij. Elke vondst wordt beoordeeld:
+
+- **Naam** — alle delen terugvinden is het sterkste signaal.
+- **Jaartal** — vergeleken met het jáártal dat bij die gebeurtenis hoort: een overlijden met de
+  sterfdatum, een geboorte met de geboortedatum. Nooit een sterfakte tegen een geboortejaar, want dan
+  lijkt elke naamgenoot te kloppen.
+- **Plaats** — de plaats die bij de gebeurtenis hoort; de andere plaats van de persoon telt half.
+- **Rol** — past de rol in het stuk (Overledene bij een overlijden, Kind bij een geboorte)?
+
+Dat geeft *sterk* (75+), *mogelijk* (50-74) of *zwak* (<50), met de redenen erbij zodat je ziet waarom.
+**Overnemen** zet de gebeurtenis in de levensloop, hangt er een bron met citaat en link aan, en vult
+geboorte- of sterfdatum en -plaats in als die nog leeg waren. Bestaande gegevens blijven staan. Alles
+komt in het logboek.
+
+Wat de app bewust niet doet:
+
+- **Levende personen worden niet opgezocht.** Zonder sterfdatum en geboren na 1900 (of helemaal geen
+  datum) blijft de knop uit.
+- **Alleen indexen.** De app bewaart het citaat en de link, niet de akte zelf.
+- **Netjes zoeken.** Hoogstens één verzoek per anderhalve seconde, met een User-Agent die vertelt wie
+  je bent, en tien minuten cache per persoon zodat herladen de bron niet opnieuw belast.
+- **MyHeritage en Ancestry blijven buiten beeld.** Daar is geen open API voor; overnemen zou tegen de
+  voorwaarden zijn.
+
+In de demo is één persoon niet fictief: **Aalbert Willem van Dalen** († 27 januari 1871, Rotterdam)
+komt uit een echte akte van het Stadsarchief Rotterdam. Open hem en druk op *Zoek in archieven* om te
+zien hoe de app diezelfde akte terugvindt — 100%, met de bron erbij.
 
 ## Installeren op Proxmox
 
@@ -181,6 +217,8 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
 | `POST/DELETE /api/fotos/:id/tags` | personen op een foto aanwijzen (`x`/`y` als 0..1) |
 | `GET /api/pdf/kwartierstaat?persoon=&generaties=&formaat=a3\|a4\|a5&stand=` | poster als PDF |
 | `GET /api/pdf/boek?persoon=&generaties=` | familieboek als PDF |
+| `GET /api/onderzoek/:id?force=1` | zelf zoeken in Open Archieven, met score per vondst |
+| `POST /api/onderzoek/:id/overnemen`, `POST /api/onderzoek/:id/negeren` | vondst overnemen of laten liggen |
 | `GET/POST /api/gebruikers`, `PATCH/DELETE /api/gebruikers/:id` | accounts en rollen (beheerder) |
 | `GET /api/logboek?limit=&gebruiker=&actie=` | logboek (beheerder) |
 | `POST /api/mijn-wachtwoord` | eigen wachtwoord wijzigen |

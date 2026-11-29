@@ -169,6 +169,31 @@ fs.mkdirSync(UIT, { recursive: true });
       await wacht(400);
     }
 
+    // onderzoek in archieven: zoeken en het voorstel-scherm
+    const archiefPersoon = await b.eval_(`(async () => {
+      const d = await (await fetch('/api/personen?limit=500&sorteer=naam')).json();
+      const p = d.personen.find((x) => /Aalbert/.test(x.naam)) || d.personen.find((x) => x.sterfdatum && x.sterfplaats);
+      return p ? p.id : null;
+    })()`);
+    const zoekInArchief = async () => {
+      await b.eval_('(() => { const k = document.getElementById("knop-onderzoek"); if (k) k.click(); return 1; })()');
+      for (let i = 0; i < 32; i++) {
+        if (await b.eval_('document.querySelectorAll("#onderzoek-lijst .vondst").length > 0')) break;
+        await wacht(400);
+      }
+      await wacht(500);
+      return b.eval_('document.querySelectorAll("#onderzoek-lijst .vondst").length');
+    };
+    if (archiefPersoon) {
+      await b.eval_(`location.hash = '#persoon/${archiefPersoon}'`);
+      await wachtOp('#knop-onderzoek');
+      await wacht(1000);
+      console.log('onderzoek: vondsten', await zoekInArchief());
+      await b.eval_('document.getElementById("onderzoek-kaart").scrollIntoView({ block: "start" }); window.scrollBy(0, -84); 1');
+      await wacht(600);
+      await schiet('onderzoek-desktop.png');
+    }
+
     // mobiel
     await b.instellen(390, 844, 2, true);
     await b.eval_('location.hash = "#overzicht"');
@@ -183,6 +208,15 @@ fs.mkdirSync(UIT, { recursive: true });
       await wachtOp('.persoon-naam');
       await wacht(1300);
       await schiet('persoon-mobiel.png');
+      if (archiefPersoon) {
+        await b.eval_(`location.hash = '#persoon/${archiefPersoon}'`);
+        await wachtOp('#knop-onderzoek');
+        await wacht(900);
+        await zoekInArchief();
+        await b.eval_('document.getElementById("onderzoek-kaart").scrollIntoView({ block: "start" }); window.scrollBy(0, -58); 1');
+        await wacht(600);
+        await schiet('onderzoek-mobiel.png');
+      }
     }
 
     // controle: layoutmetingen in plaats van vertrouwen op het beeld

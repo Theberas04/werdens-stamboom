@@ -172,6 +172,16 @@ textarea{min-height:90px;resize:vertical}
 .tl-tekst{font-size:.85rem;color:var(--zacht)}
 .tl-bron{font-size:.74rem;color:var(--zacht);font-style:italic;margin-top:2px}
 /* galerij */
+.vondst-lijst{display:grid;gap:10px}
+.vondst{border:1px solid var(--lijn);border-radius:12px;padding:12px 14px;background:#fff}
+.vondst-kop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.vondst-kop strong{font-size:.95rem}
+.vondst-cijfer{margin-left:auto;font-variant-numeric:tabular-nums}
+.vondst-redenen{margin-top:3px}
+.score{font-size:.66rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:3px 8px;border-radius:999px}
+.score-sterk{background:#e9f7ef;color:#1b7a4b}
+.score-mogelijk{background:#eaf4fd;color:var(--diep)}
+.score-zwak{background:#f4f6fa;color:#6b7a91}
 .galerij{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
 .galerij figure{margin:0;border:1px solid var(--lijn);border-radius:12px;overflow:hidden;background:#fff}
 .galerij img{display:block;width:100%;aspect-ratio:5/6;object-fit:cover}
@@ -695,7 +705,109 @@ async function toonPersoon(id) {
       <div class="klein">${esc([b.auteur, b.jaar, b.bewaarplaats].filter(Boolean).join(' · '))}</div>
       ${b.citaat ? `<div class="klein" style="font-style:italic">“${esc(b.citaat)}”</div>` : ''}
     </div>`).join('')}</div>
-  </section>` : ''}`;
+  </section>` : ''}
+
+  ${onderzoekHtml(p)}`;
+  koppelOnderzoek(p);
+}
+
+/* ------------------------------------------------------- onderzoek */
+
+function onderzoekHtml(p) {
+  const jaar = Number(String(p.geboortedatum || '').slice(0, 4)) || 0;
+  const levend = !p.sterfdatum && (!jaar || new Date().getFullYear() - jaar < 110);
+  return `<section class="kaart" style="margin-top:16px" id="onderzoek-kaart">
+    <div class="kaart-kop"><h2>Onderzoek in archieven</h2><span class="klein">Open Archieven</span></div>
+    <p class="klein" style="max-width:78ch;margin:0 0 14px">De app zoekt zelf in de indexen van dertig Nederlandse
+      archieven en legt de vondsten hieronder klaar. Niets wordt automatisch overgenomen: jij kiest wat klopt, en
+      wat je overneemt komt met bron, citaat en link in de stamboom.</p>
+    <div class="knoppenrij" style="align-items:center;gap:12px">
+      <button class="knop" id="knop-onderzoek" ${levend ? 'disabled title="Levende personen worden niet opgezocht"' : ''}>Zoek in archieven</button>
+      <span class="klein" id="onderzoek-status">${levend ? 'Deze persoon kan nog leven; de app doorzoekt internet niet voor levenden.' : ''}</span>
+    </div>
+    <div id="onderzoek-lijst" style="margin-top:14px"></div>
+  </section>`;
+}
+
+function vondstHtml(v, mag) {
+  return `<div class="vondst">
+    <div class="vondst-kop">
+      <span class="score score-${v.label}">${v.label}</span>
+      <strong>${esc(v.naam || '')}</strong>
+      <span class="klein">${esc([v.rol, v.eventtype].filter(Boolean).join(' · '))}</span>
+      <span class="klein vondst-cijfer">${v.score}%</span>
+    </div>
+    <div class="klein">${esc([datum(v.datum), v.plaats, v.archief, v.brontype].filter(Boolean).join(' · '))}</div>
+    <div class="klein vondst-redenen">${esc((v.redenen || []).join(' · '))}</div>
+    <div class="knoppenrij" style="margin-top:9px">
+      ${mag ? '<button class="knop knop-klein" data-overnemen>Overnemen</button>' : ''}
+      <a class="knop knop-stil knop-klein" href="${esc(v.url || '#')}" target="_blank" rel="noopener">Bekijk akte</a>
+      ${mag ? '<button class="knop knop-stil knop-klein" data-negeren>Negeren</button>' : ''}
+    </div>
+  </div>`;
+}
+
+function koppelOnderzoek(p) {
+  const knop = document.getElementById('knop-onderzoek');
+  const lijst = document.getElementById('onderzoek-lijst');
+  const status = document.getElementById('onderzoek-status');
+  if (!knop || !lijst) return;
+  let laatste = null;
+
+  const teken = (u) => {
+    laatste = u;
+    if (!u.vondsten || !u.vondsten.length) {
+      lijst.innerHTML = `<p class="klein">${esc(u.reden || u.opmerking || 'Niets gevonden.')}</p>`;
+      return;
+    }
+    const mag = Boolean(staat.ik && staat.ik.mag_wijzigen);
+    lijst.innerHTML = `<div class="klein" style="margin-bottom:10px">
+        ${u.vondsten.length} voorstel${u.vondsten.length === 1 ? '' : 'len'} · gezocht op
+        ${esc((u.profiel && u.profiel.varianten || []).join(', '))}${u.uit_cache ? ' · uit eigen cache' : ''}</div>
+      <div class="vondst-lijst">${u.vondsten.map((v) => vondstHtml(v, mag)).join('')}</div>
+      <p class="klein" style="margin:12px 0 0">${esc(u.opmerking || '')} ${esc(u.licentie || '')}</p>`;
+  };
+
+  knop.addEventListener('click', async () => {
+    knop.disabled = true;
+    const oud = knop.textContent;
+    knop.textContent = 'Bezig met zoeken…';
+    status.textContent = '';
+    try {
+      teken(await api(`/api/onderzoek/${p.id}`));
+    } catch (e) {
+      lijst.innerHTML = `<p class="klein">${esc(e.message || 'Zoeken mislukte.')}</p>`;
+    } finally {
+      knop.disabled = false;
+      knop.textContent = 'Opnieuw zoeken';
+      if (!oud) knop.textContent = 'Zoek in archieven';
+    }
+  });
+
+  lijst.addEventListener('click', async (e) => {
+    const kaart = e.target.closest('.vondst');
+    if (!kaart || !laatste) return;
+    const index = [...kaart.parentElement.children].indexOf(kaart);
+    const vondst = laatste.vondsten[index];
+    if (!vondst) return;
+    if (e.target.closest('[data-overnemen]')) {
+      e.target.disabled = true;
+      try {
+        const r = await api(`/api/onderzoek/${p.id}/overnemen`, { method: 'POST', body: JSON.stringify({ vondst }) });
+        meld(`Overgenomen: ${vondst.eventtype}${vondst.datum ? ' ' + datum(vondst.datum) : ''}`
+          + (r.velden && r.velden.length ? ` — ook ${r.velden.join(' en ')} ingevuld` : ''), 'goed');
+        koppelOnderzoek(p);
+        await toonPersoon(p.id);
+      } catch (err) {
+        meld(err.message || 'Overnemen mislukte.', 'fout');
+        e.target.disabled = false;
+      }
+    }
+    if (e.target.closest('[data-negeren]')) {
+      kaart.remove();
+      try { await api(`/api/onderzoek/${p.id}/negeren`, { method: 'POST', body: JSON.stringify({ vondst }) }); } catch { /* stil */ }
+    }
+  });
 }
 
 /* ================================================================ stamboom */
@@ -997,6 +1109,8 @@ const ACTIE_LABELS = {
   'gebruiker-gewijzigd': 'Account gewijzigd', 'gebruiker-verwijderd': 'Account verwijderd',
   'pdf-kwartierstaat': 'Kwartierstaat gedrukt', 'pdf-boek': 'Familieboek gedrukt',
   'partnerschap-toegevoegd': 'Partnerschap toegevoegd',
+  'onderzoek-gezocht': 'In archieven gezocht', 'onderzoek-overnemen': 'Vondst overgenomen',
+  'onderzoek-negeren': 'Vondst genegeerd',
 };
 const rolKort = { beheerder: 'Beheerder', bijdrager: 'Bijdrager', kijker: 'Kijker' };
 
