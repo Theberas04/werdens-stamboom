@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<style>
+  html,body{margin:0;padding:0;width:1600px;height:600px;overflow:hidden;
+    font-family:"Inter","Segoe UI",system-ui,Arial,sans-serif;color:#0f172a}
+  .vlak{position:relative;width:1600px;height:600px;
+    background:radial-gradient(900px 520px at 88% -10%,#dcefff,transparent 62%),
+               linear-gradient(135deg,#ffffff 0%,#f3f9ff 60%,#eaf4ff 100%)}
+  .vlak::after{content:"";position:absolute;right:-140px;bottom:-200px;width:620px;height:620px;border-radius:50%;
+    background:radial-gradient(circle at 40% 40%,rgba(95,240,232,.35),rgba(46,163,242,.14) 55%,transparent 72%)}
+  .binnen{position:relative;z-index:2;padding:74px 90px}
+  .merk{display:flex;align-items:center;gap:16px;margin-bottom:40px}
+  .merk img{width:58px;height:58px;border-radius:14px}
+  .merk small{font-size:15px;letter-spacing:.2em;text-transform:uppercase;color:#5b6b82;font-weight:750}
+  h1{margin:0 0 18px;font-size:84px;letter-spacing:-.035em;line-height:1.02}
+  p{margin:0;font-size:25px;color:#4b5c73;max-width:760px;line-height:1.45}
+  .chips{display:flex;gap:12px;margin-top:38px}
+  .chips span{background:#fff;border:1px solid #e3eaf4;border-radius:999px;padding:11px 20px;font-size:18px;
+    font-weight:650;color:#1e73be;box-shadow:0 1px 2px rgba(15,23,42,.05)}
+  /* mini-stamboom rechts */
+  .boom{position:absolute;right:78px;top:120px;width:520px;height:360px;z-index:3}
+  .knoop{position:absolute;background:#fff;border:1px solid #e3eaf4;border-radius:14px;padding:12px 16px;
+    box-shadow:0 10px 26px rgba(15,23,42,.09);width:172px}
+  .knoop b{display:block;font-size:16px;letter-spacing:-.01em}
+  .knoop i{font-style:normal;font-size:13px;color:#6b7a90}
+  .knoop::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:4px;border-radius:3px;background:#2ea3f2}
+  .knoop.v::before{background:#e2718f}
+  .lijn{position:absolute;border-color:#c9dcef;border-style:solid;border-width:0}
+</style>
+</head>
+<body>
+<div class="vlak">
+  <div class="binnen">
+    <div class="merk"><img src="../public/assets/werdens-media-logo.png" alt=""><small>Werdens Media · Genealogie</small></div>
+    <h1>Werdens Stamboom</h1>
+    <p>Zeven generaties in één zelf-gehoste app: personen, relaties, bronnen, foto’s en een
+       interactieve stamboom. Met GEDCOM-import en -export, zodat je nergens vastzit.</p>
+    <div class="chips"><span>Nederlands</span><span>Eén LXC</span><span>SQLite</span><span>GEDCOM 5.5.1</span></div>
+  </div>
+  <div class="boom">
+    <svg width="520" height="360" viewBox="0 0 520 360" fill="none" stroke="#c9dcef" stroke-width="2">
+      <path d="M88 74 V110 H262 V146"/>
+      <path d="M88 110 H88"/>
+      <path d="M262 146 V182"/>
+      <path d="M262 182 H150 V214"/>
+      <path d="M262 182 H374 V214"/>
+      <path d="M88 74 H120"/>
+      <path d="M262 146 H300"/>
+    </svg>
+    <div class="knoop" style="left:0;top:44px"><b>Willem van Dalen</b><i>1831 – 1902 · Zwolle</i></div>
+    <div class="knoop v" style="left:300px;top:116px"><b>Johanna de Ruiter</b><i>1835 – 1911 · Zwolle</i></div>
+    <div class="knoop" style="left:168px;top:150px"><b>Hendrik van Dalen</b><i>1860 – 1932 · Deventer</i></div>
+    <div class="knoop" style="left:56px;top:214px"><b>Willem van Dalen</b><i>1889 – 1961 · Deventer</i></div>
+    <div class="knoop v" style="left:286px;top:214px"><b>Maria van Dalen</b><i>1895 – 1980 · Apeldoorn</i></div>
+  </div>
+</div>
+</body>
+</html>

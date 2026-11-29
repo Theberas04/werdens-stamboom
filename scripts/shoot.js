@@ -1,0 +1,172 @@
+'use strict';
+/*
+ * Maakt de schermafbeeldingen voor docs/img.
+ * Gebruik: BASE=http://127.0.0.1:8137 WACHTWOORD=demostamboom node scripts/shoot.js docs/img
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const { start, wacht } = require('./cdp.js');
+
+const BASE = process.env.BASE || 'http://127.0.0.1:8137';
+const WACHTWOORD = process.env.WACHTWOORD || 'demostamboom';
+const UIT = path.resolve(process.argv[2] || 'docs/img');
+fs.mkdirSync(UIT, { recursive: true });
+
+(async () => {
+  const b = await start({ breedte: 1440, hoogte: 900 });
+  try {
+    await b.instellen(1440, 900, 1, false);
+    await b.naar(BASE + '/inloggen.html');
+    await wacht(600);
+    await b.schiet(path.join(UIT, 'inloggen-desktop.png'));
+
+    const ingelogd = await b.eval_(`(() => {
+      const i = document.querySelector('#wachtwoord');
+      if (!i) return 'geen formulier';
+      i.value = ${JSON.stringify(WACHTWOORD)};
+      i.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('inlogform').requestSubmit();
+      return 'verzonden';
+    })()`);
+    console.log('inloggen:', ingelogd);
+    await wacht(2600);
+
+    const titel = await b.eval_('document.title + " | " + location.pathname');
+    console.log('na inloggen:', titel);
+
+    const schiet = async (naam) => {
+      const maat = await b.schiet(path.join(UIT, naam));
+      console.log(naam, maat, 'bytes');
+    };
+
+    // wachten tot een selector bestaat (begrensd)
+    const wachtOp = async (selector, pogingen = 20) => {
+      for (let i = 0; i < pogingen; i++) {
+        if (await b.eval_(`!!document.querySelector(${JSON.stringify(selector)})`)) return true;
+        await wacht(300);
+      }
+      return false;
+    };
+
+    await wachtOp('.hero h1');
+    await wacht(700);
+    await schiet('overzicht-desktop.png');
+
+    const eerstePersoon = await b.eval_(`(() => {
+      const k = document.querySelector('.pk');
+      return k ? k.dataset.persoon : null;
+    })()`);
+
+    // stamboom
+    await b.eval_('location.hash = "#stamboom"');
+    await wachtOp('.boom-vlak svg');
+    await wacht(1400);
+    await schiet('stamboom-desktop.png');
+
+    // stamboom vanaf de stamvader, 5 generaties
+    await b.eval_(`(() => {
+      const s = document.getElementById('boom-generaties');
+      if (s) { s.value = '5'; s.dispatchEvent(new Event('change', { bubbles: true })); }
+      return true;
+    })()`);
+    await wacht(1500);
+    await schiet('stamboom-vijf-desktop.png');
+
+    // nakomelingen van de stamvader: laat zien dat de boom ook naar beneden werkt
+    await b.eval_(`(async () => {
+      const o = await (await fetch('/api/overzicht')).json();
+      if (o.midden) {
+        const s = document.getElementById('boom-persoon');
+        s.value = String(o.midden);
+        s.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return true;
+    })()`);
+    await wacht(1500);
+    await b.eval_(`(() => {
+      const s = document.getElementById('boom-generaties');
+      if (s) { s.value = '4'; s.dispatchEvent(new Event('change', { bubbles: true })); }
+      const r = document.querySelector('#boom-richting [data-richting="nakomelingen"]');
+      if (r) r.click();
+      return true;
+    })()`);
+    await wacht(1800);
+    await schiet('nakomelingen-desktop.png');
+
+    // personen
+    await b.eval_('location.hash = "#personen"');
+    await wachtOp('#personen-lijst .pk');
+    await wacht(900);
+    await schiet('personen-desktop.png');
+
+    // persoon detail
+    if (eerstePersoon) {
+      await b.eval_(`location.hash = '#persoon/${eerstePersoon}'`);
+      await wachtOp('.persoon-naam');
+      await wacht(1000);
+      await schiet('persoon-desktop.png');
+    }
+
+    // een persoon met een rijke tijdlijn: de stamvader
+    const stamvader = await b.eval_(`(async () => {
+      const r = await fetch('/api/zoek?q=Willem&limit=50');
+      const d = await r.json();
+      const p = d.personen.find(x => x.naam.startsWith('Willem van Dalen')) || d.personen[0];
+      return p ? p.id : null;
+    })()`);
+    if (stamvader) {
+      await b.eval_(`location.hash = '#persoon/${stamvader}'`);
+      await wachtOp('.tijdlijn');
+      await wacht(1000);
+      await schiet('persoon-tijdlijn-desktop.png');
+    }
+
+    await b.eval_('location.hash = "#bronnen"');
+    await wacht(1300);
+    await schiet('bronnen-desktop.png');
+
+    await b.eval_('location.hash = "#beheer"');
+    await wachtOp('#form-persoon');
+    await wacht(1100);
+    await schiet('beheer-desktop.png');
+
+    // mobiel
+    await b.instellen(390, 844, 2, true);
+    await b.eval_('location.hash = "#overzicht"');
+    await wacht(1600);
+    await schiet('overzicht-mobiel.png');
+    await b.eval_('location.hash = "#stamboom"');
+    await wachtOp('.boom-vlak svg');
+    await wacht(1600);
+    await schiet('stamboom-mobiel.png');
+    if (stamvader) {
+      await b.eval_(`location.hash = '#persoon/${stamvader}'`);
+      await wachtOp('.persoon-naam');
+      await wacht(1300);
+      await schiet('persoon-mobiel.png');
+    }
+
+    // controle: layoutmetingen in plaats van vertrouwen op het beeld
+    const meting = await b.eval_(`(() => ({
+      breedte: document.documentElement.clientWidth,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      legeFotos: Array.from(document.images).filter(i => !i.naturalWidth).length,
+      knopen: document.querySelectorAll('.knoop').length,
+    }))()`);
+    console.log('meting mobiel:', JSON.stringify(meting));
+    await b.instellen(1440, 900, 1, false);
+    await b.eval_('location.hash = "#overzicht"');
+    await wacht(1400);
+    const metingDesktop = await b.eval_(`(() => ({
+      breedte: document.documentElement.clientWidth,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }))()`);
+    console.log('meting desktop:', JSON.stringify(metingDesktop));
+    if (meting.overflow > 1 || metingDesktop.overflow > 1) {
+      console.error('LET OP: horizontale overflow');
+      process.exitCode = 1;
+    }
+  } finally {
+    await b.sluit();
+  }
+})();

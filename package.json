@@ -1,0 +1,17 @@
+{
+  "name": "werdens-stamboom",
+  "version": "1.0.0",
+  "description": "Werdens Stamboom — zelf-gehoste genealogie-app (MyHeritage-stijl) in Werdens Media-huisstijl",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "demo": "node scripts/seed-demo.js",
+    "beeld": "node scripts/shoot.js docs/img",
+    "video": "node scripts/neem-demo-op.mjs docs/video/werdens-stamboom-demo.mp4"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

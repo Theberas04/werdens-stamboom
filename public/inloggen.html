@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inloggen · Werdens Stamboom</title>
+<meta name="theme-color" content="#2ea3f2">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+:root{--bg:#f4f7fb;--kaart:#fff;--lijn:#e3eaf4;--tekst:#0f172a;--zacht:#5b6b82;--accent:#2ea3f2;--diep:#1e73be}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;
+  background:radial-gradient(1200px 600px at 50% -10%,#e6f4ff,transparent 60%),var(--bg);
+  color:var(--tekst);font-family:"Inter","Segoe UI",system-ui,-apple-system,Arial,sans-serif;font-size:15px}
+.omhulsel{width:100%;max-width:420px}
+.merk{display:flex;flex-direction:column;align-items:center;gap:12px;margin-bottom:22px;text-align:center}
+.merk img{width:56px;height:56px;border-radius:14px}
+.merk strong{font-size:1.22rem;letter-spacing:-.02em;display:block}
+.merk small{font-size:.64rem;letter-spacing:.16em;text-transform:uppercase;color:var(--zacht);font-weight:650}
+.kaart{background:var(--kaart);border:1px solid var(--lijn);border-radius:18px;padding:26px;
+  box-shadow:0 1px 2px rgba(15,23,42,.05),0 18px 40px rgba(15,23,42,.07)}
+h1{margin:0 0 4px;font-size:1.18rem;letter-spacing:-.015em}
+p.uitleg{margin:0 0 18px;color:var(--zacht);font-size:.87rem}
+label{display:block;font-size:.78rem;font-weight:650;color:var(--zacht);margin-bottom:6px;letter-spacing:.02em}
+input{width:100%;font:inherit;padding:11px 13px;border:1px solid var(--lijn);border-radius:11px;outline-color:var(--accent);background:#fff}
+button{width:100%;margin-top:16px;font:inherit;font-weight:650;padding:11px 16px;border:0;border-radius:11px;cursor:pointer;
+  color:#fff;background:linear-gradient(100deg,#2ea3f2,#1e73be);box-shadow:0 8px 18px rgba(46,163,242,.25)}
+button:disabled{opacity:.6;cursor:default}
+.fout{margin-top:14px;background:#fff1f3;border:1px solid #f6d4da;color:#b4233d;padding:10px 12px;border-radius:10px;font-size:.84rem}
+.voet{margin-top:16px;text-align:center;font-size:.76rem;color:var(--zacht)}
+</style>
+</head>
+<body>
+<div class="omhulsel">
+  <div class="merk">
+    <img src="/assets/werdens-media-logo.png" alt="Werdens Media">
+    <div><strong>Werdens Stamboom</strong><small>Werdens Media · Genealogie</small></div>
+  </div>
+  <div class="kaart">
+    <h1>Inloggen</h1>
+    <p class="uitleg">De stamboom staat achter een eigen account: alleen wie het wachtwoord heeft, ziet de familiegegevens.</p>
+    <form id="inlogform" autocomplete="on">
+      <label for="wachtwoord">Wachtwoord</label>
+      <input type="password" id="wachtwoord" name="wachtwoord" autocomplete="current-password" autofocus required>
+      <button type="submit" id="knop">Inloggen</button>
+    </form>
+    <div class="fout" id="fout" hidden></div>
+  </div>
+  <p class="voet">Zelf gehost · Werdens Stamboom · wachtwoord vergeten? Zie de README of <code>deploy/reset-wachtwoord.sh</code>.</p>
+</div>
+<script>
+'use strict';
+const form = document.getElementById('inlogform');
+const foutvak = document.getElementById('fout');
+const knop = document.getElementById('knop');
+fetch('/api/ik', { credentials: 'same-origin' })
+  .then((r) => r.json())
+  .then((d) => { if (d.ingelogd) location.href = '/'; })
+  .catch(() => {});
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  foutvak.hidden = true;
+  knop.disabled = true;
+  knop.textContent = 'Bezig…';
+  try {
+    const antwoord = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ wachtwoord: document.getElementById('wachtwoord').value }),
+    });
+    if (antwoord.ok) { location.href = '/'; return; }
+    const d = await antwoord.json().catch(() => ({}));
+    foutvak.textContent = d.fout || 'Inloggen mislukte.';
+    foutvak.hidden = false;
+  } catch {
+    foutvak.textContent = 'Geen verbinding met de server.';
+    foutvak.hidden = false;
+  } finally {
+    knop.disabled = false;
+    knop.textContent = 'Inloggen';
+  }
+});
+</script>
+</body>
+</html>

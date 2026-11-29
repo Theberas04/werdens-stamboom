@@ -1,0 +1,1247 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Werdens Stamboom</title>
+<meta name="werdens-app" content="werdens-stamboom|1.0.0|Theberas04/werdens-stamboom">
+<meta name="version" content="1.0.0">
+<meta name="description" content="Werdens Stamboom — je familiegeschiedenis, zelf gehost.">
+<meta name="theme-color" content="#2ea3f2">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<style>
+:root{
+  --bg:#f4f7fb; --kaart:#ffffff; --lijn:#e3eaf4; --tekst:#0f172a; --zacht:#5b6b82;
+  --accent:#2ea3f2; --diep:#1e73be; --merk:linear-gradient(90deg,#5ff0e8,#2ea3f2,#1e73be);
+  --man:#2ea3f2; --vrouw:#e2718f; --onbekend:#94a3b8;
+  --radius:16px; --r-klein:10px;
+  --schaduw:0 1px 2px rgba(15,23,42,.05), 0 8px 24px rgba(15,23,42,.06);
+  --schaduw-zacht:0 1px 2px rgba(15,23,42,.04);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--tekst);
+  font-family:"Inter","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  font-size:15px; line-height:1.5; -webkit-font-smoothing:antialiased;
+}
+a{color:var(--diep);text-decoration:none}
+a:hover{text-decoration:underline}
+h1,h2,h3,h4{margin:0;font-weight:650;letter-spacing:-.015em}
+h1{font-size:clamp(1.6rem,4vw,2.3rem)}
+h2{font-size:1.2rem}
+h3{font-size:1.02rem}
+p{margin:.4em 0}
+button{font:inherit;color:inherit}
+img{max-width:100%}
+/* ---------------------------------------------------------------- kop */
+.kop{
+  position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:22px;
+  padding:12px 26px;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--lijn);
+}
+.merk{display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none!important;flex:none}
+.merk img{width:40px;height:40px;border-radius:10px;object-fit:contain}
+.merk-tekst{display:flex;flex-direction:column;line-height:1.15}
+.merk-tekst strong{font-size:1.02rem;letter-spacing:-.01em}
+.merk-tekst small{font-size:.6rem;letter-spacing:.14em;text-transform:uppercase;color:var(--zacht);font-weight:600}
+.tabs{display:flex;gap:2px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{
+  border:0;background:none;padding:8px 13px;border-radius:9px;cursor:pointer;white-space:nowrap;
+  font-size:.88rem;font-weight:550;color:var(--zacht);display:flex;align-items:center;gap:7px;
+}
+.tab:hover{background:#eef4fb;color:var(--tekst)}
+.tab.actief{background:linear-gradient(180deg,#e8f4ff,#dcedff);color:var(--diep);box-shadow:inset 0 0 0 1px #cbe4fb}
+.kop-rechts{display:flex;align-items:center;gap:8px;flex:none}
+.knop{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 15px;border-radius:10px;
+  border:1px solid transparent;background:var(--accent);color:#fff;font-weight:600;font-size:.87rem;
+  cursor:pointer;transition:filter .15s,background .15s;text-decoration:none!important;
+}
+.knop:hover{filter:brightness(.95)}
+.knop:disabled{opacity:.55;cursor:default}
+.knop-zacht{background:#eef4fb;color:var(--diep);border-color:#dbe9f9}
+.knop-zacht:hover{background:#e2eefb}
+.knop-stil{background:transparent;color:var(--zacht);border-color:var(--lijn)}
+.knop-gevaar{background:#fff1f3;color:#b4233d;border-color:#f6d4da}
+.knop-klein{padding:6px 11px;font-size:.8rem;border-radius:8px}
+/* ---------------------------------------------------------------- app */
+main{padding:26px;max-width:1360px;margin:0 auto}
+.paneel{background:var(--kaart);border:1px solid var(--lijn);border-radius:var(--radius);box-shadow:var(--schaduw-zacht)}
+.kop-rij{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.kop-rij p{color:var(--zacht);margin:4px 0 0}
+.klein{font-size:.8rem;color:var(--zacht)}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#eef4fb;
+  color:var(--diep);font-size:.75rem;font-weight:600;border:1px solid #dbe9f9;
+}
+.chip.zacht{background:#f4f7fb;color:var(--zacht);border-color:var(--lijn)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.dot.man{background:var(--man)}.dot.vrouw{background:var(--vrouw)}.dot.onbekend{background:var(--onbekend)}
+/* hero */
+.hero{
+  position:relative;overflow:hidden;border-radius:20px;border:1px solid #d8e8f8;
+  background:linear-gradient(135deg,#ffffff 0%,#f2f9ff 55%,#e9f4ff 100%);
+  padding:34px 32px;margin-bottom:20px;box-shadow:var(--schaduw);
+}
+.hero::after{content:"";position:absolute;inset:auto -60px -120px auto;width:320px;height:320px;border-radius:50%;
+  background:radial-gradient(circle at 40% 40%,rgba(95,240,232,.30),rgba(46,163,242,.12) 55%,transparent 70%)}
+.hero h1{margin-bottom:6px}
+.hero .ondertitel{color:var(--zacht);max-width:52ch}
+.hero-acties{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.stat-rij{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin:24px 0 0;position:relative;z-index:1}
+.stat{background:#fff;border:1px solid var(--lijn);border-radius:12px;padding:12px 14px}
+.stat b{display:block;font-size:1.35rem;letter-spacing:-.02em}
+.stat span{font-size:.74rem;color:var(--zacht);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+/* zoeken */
+.zoek{position:relative;display:flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--lijn);
+  border-radius:12px;padding:9px 13px;box-shadow:var(--schaduw-zacht)}
+.zoek input{border:0;outline:0;flex:1;font-size:.95rem;background:transparent;min-width:0}
+.zoek svg{flex:none;color:var(--zacht)}
+.zoek-resultaten{position:absolute;left:0;right:0;top:calc(100% + 6px);background:#fff;border:1px solid var(--lijn);
+  border-radius:12px;box-shadow:var(--schaduw);overflow:hidden;z-index:30}
+.zoek-resultaten button{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border:0;background:none;
+  cursor:pointer;text-align:left;font-size:.9rem}
+.zoek-resultaten button:hover{background:#f2f8ff}
+/* rasters */
+.raster{display:grid;gap:14px}
+.raster.kaarten{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.raster.twee{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+.kaart{background:var(--kaart);border:1px solid var(--lijn);border-radius:var(--radius);padding:16px;box-shadow:var(--schaduw-zacht)}
+.kaart-kop{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.kaart-kop h2,.kaart-kop h3{font-size:1rem}
+.sectie{margin-top:26px}
+.sectie-kop{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}
+.sectie-kop h2{font-size:1.05rem}
+/* persoonkaart */
+.pk{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;border:1px solid var(--lijn);
+  background:#fff;cursor:pointer;text-align:left;width:100%;transition:border-color .15s,transform .1s,box-shadow .15s}
+.pk:hover{border-color:#bcd9f6;box-shadow:var(--schaduw);text-decoration:none!important}
+.pk:active{transform:scale(.995)}
+.pk-tekst{min-width:0;flex:1}
+.pk-naam{font-weight:650;font-size:.95rem;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-datum{font-size:.8rem;color:var(--zacht)}
+.pk-plaats{display:block;font-size:.75rem;color:var(--zacht);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.avatar{width:44px;height:44px;border-radius:50%;object-fit:cover;background:#eef4fb;flex:none;border:1px solid var(--lijn)}
+.avatar-tekst{display:inline-flex;align-items:center;justify-content:center;font-weight:650;font-size:.85rem;color:#fff}
+.avatar-tekst.man{background:linear-gradient(140deg,#5cc2f7,#2ea3f2)}
+.avatar-tekst.vrouw{background:linear-gradient(140deg,#f39ab1,#e2718f)}
+.avatar-tekst.onbekend{background:linear-gradient(140deg,#b3c1d4,#94a3b8)}
+/* lijst */
+.lijst{display:flex;flex-direction:column;gap:8px}
+.filter-rij{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+select,input[type=text],input[type=date],input[type=password],textarea{
+  font:inherit;font-size:.88rem;padding:8px 11px;border:1px solid var(--lijn);border-radius:10px;background:#fff;color:var(--tekst);
+  outline-color:var(--accent);width:100%;
+}
+label{font-size:.78rem;font-weight:600;color:var(--zacht);display:block;margin-bottom:5px;letter-spacing:.02em}
+.veld{margin-bottom:12px}
+.veld-rij{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+textarea{min-height:90px;resize:vertical}
+/* persoon detail */
+.persoon-kop{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}
+.persoon-foto{width:150px;height:180px;border-radius:14px;object-fit:cover;border:1px solid var(--lijn);
+  background:linear-gradient(160deg,#f6efe1,#e6d8bd);flex:none}
+.persoon-kop-tekst{flex:1;min-width:240px}
+.persoon-naam{font-size:clamp(1.4rem,3.4vw,2rem);font-weight:680;letter-spacing:-.02em;line-height:1.15}
+.persoon-leven{color:var(--zacht);margin-top:4px;font-variant-numeric:tabular-nums}
+.persoon-acties{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.gezin-grid{display:grid;gap:8px}
+.gezin-blok h4{font-size:.72rem;text-transform:uppercase;letter-spacing:.1em;color:var(--zacht);margin:14px 0 7px}
+.gezin-blok:first-child h4{margin-top:0}
+.mini{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:10px;border:1px solid transparent;cursor:pointer;background:none;width:100%;text-align:left}
+.mini:hover{background:#f4f9ff;border-color:#dbe9f9;text-decoration:none!important}
+.mini .avatar{width:30px;height:30px;font-size:.7rem}
+.mini-naam{font-size:.87rem;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini-datum{font-size:.72rem;color:var(--zacht)}
+.rol-label{font-size:.66rem;text-transform:uppercase;letter-spacing:.08em;color:var(--zacht);margin-left:auto;font-weight:600}
+/* tijdlijn */
+.tijdlijn{position:relative;padding-left:22px}
+.tijdlijn::before{content:"";position:absolute;left:6px;top:6px;bottom:6px;width:2px;background:linear-gradient(180deg,#cfe6fb,#e9f1fa)}
+.tl-item{position:relative;padding:0 0 16px 4px}
+.tl-item::before{content:"";position:absolute;left:-20px;top:5px;width:10px;height:10px;border-radius:50%;
+  background:#fff;border:2.5px solid var(--accent)}
+.tl-item.sterf::before{border-color:#9aa8bc}
+.tl-datum{font-size:.75rem;font-weight:650;color:var(--diep);letter-spacing:.02em}
+.tl-titel{font-size:.9rem;font-weight:600}
+.tl-tekst{font-size:.85rem;color:var(--zacht)}
+.tl-bron{font-size:.74rem;color:var(--zacht);font-style:italic;margin-top:2px}
+/* galerij */
+.galerij{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.galerij figure{margin:0;border:1px solid var(--lijn);border-radius:12px;overflow:hidden;background:#fff}
+.galerij img{display:block;width:100%;aspect-ratio:5/6;object-fit:cover}
+.galerij figcaption{font-size:.72rem;color:var(--zacht);padding:7px 9px}
+/* stamboom */
+.boom-toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px}
+.boom-toolbar .veld{margin:0}
+.boom-toolbar select{min-width:200px}
+.schakel{display:inline-flex;background:#eef4fb;border:1px solid #dbe9f9;border-radius:10px;padding:3px;gap:2px}
+.schakel button{border:0;background:none;padding:6px 12px;border-radius:8px;font-size:.82rem;font-weight:600;color:var(--zacht);cursor:pointer}
+.schakel button.actief{background:#fff;color:var(--diep);box-shadow:var(--schaduw-zacht)}
+.boom-vlak{position:relative;background:
+  radial-gradient(circle at 1px 1px, #dbe7f4 1px, transparent 0) 0 0/22px 22px, #fbfdff;
+  border:1px solid var(--lijn);border-radius:var(--radius);overflow:hidden;height:min(66vh,600px);touch-action:none}
+.boom-vlak svg{display:block;width:100%;height:100%;cursor:grab}
+.boom-vlak svg.slepen{cursor:grabbing}
+.boom-knoppen{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px;z-index:5}
+.boom-knoppen button{width:34px;height:34px;border-radius:9px;border:1px solid var(--lijn);background:#fff;cursor:pointer;
+  font-size:1rem;line-height:1;box-shadow:var(--schaduw-zacht);display:flex;align-items:center;justify-content:center}
+.boom-knoppen button:hover{background:#f2f8ff}
+.legenda{position:absolute;left:12px;bottom:12px;display:flex;gap:12px;background:rgba(255,255,255,.92);
+  border:1px solid var(--lijn);border-radius:9px;padding:6px 10px;font-size:.72rem;color:var(--zacht);z-index:5}
+.legenda span{display:flex;align-items:center;gap:5px}
+.knoop{cursor:pointer}
+.knoop rect.kader{fill:#fff;stroke:#dbe5f0;stroke-width:1.4;transition:stroke .15s}
+.knoop:hover rect.kader{stroke:var(--accent);stroke-width:2.2}
+.knoop .naam{font-size:13px;font-weight:650;fill:var(--tekst)}
+.knoop .data{font-size:11px;fill:#6b7a90;font-family:"Inter",system-ui,sans-serif}
+.knoop .plaats{font-size:10.5px;fill:#8a97aa}
+.knoop.onbekend rect.kader{fill:#f8fafc;stroke-dasharray:5 4;stroke:#cfdae8}
+.knoop .miniatuur{fill:#eef4fb}
+.genlabel{font-size:11px;font-weight:700;letter-spacing:.1em;fill:#93a3b8;text-transform:uppercase}
+.streep{stroke:#c9dcef;stroke-width:1.8;fill:none}
+.streep.partner{stroke:#e8a9bb;stroke-dasharray:4 4}
+/* beheer */
+.beheer-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;align-items:start}
+.waarschuw{background:#fff8e6;border:1px solid #f4e2b0;color:#7a5a12;padding:10px 12px;border-radius:10px;font-size:.82rem}
+.goed{background:#eefbf3;border:1px solid #c6ecd6;color:#186b3c;padding:10px 12px;border-radius:10px;font-size:.82rem}
+.melding{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:11px 18px;
+  border-radius:11px;font-size:.87rem;z-index:90;box-shadow:0 12px 30px rgba(15,23,42,.28)}
+.melding.fout{background:#b4233d}
+.laad{color:var(--zacht);font-size:.88rem;padding:20px 0}
+/* mobiel */
+@media (min-width:1100px){
+  .lijst{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;align-items:start}
+}
+@media (max-width:900px){
+  .raster.twee{grid-template-columns:1fr}
+}
+@media (max-width:760px){
+  .kop{flex-wrap:wrap;gap:10px;padding:10px 14px}
+  .merk-tekst small{display:none}
+  .tabs{order:3;width:100%;flex:none;gap:4px;padding-bottom:2px;
+    -webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
+  .tab{padding:7px 10px;font-size:.84rem}
+  .kop-rechts{margin-left:auto}
+  main{padding:16px 12px 40px}
+  .hero{padding:22px 18px;border-radius:16px}
+  .persoon-foto{width:104px;height:126px}
+  .boom-vlak{height:60vh}
+  .veld-rij{grid-template-columns:1fr}
+  .legenda{font-size:.66rem;gap:8px;padding:5px 8px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header class="kop">
+  <a class="merk" href="#overzicht">
+    <img src="/assets/werdens-media-logo.png" alt="Werdens Media">
+    <span class="merk-tekst"><strong>Werdens Stamboom</strong><small>Werdens Media · Genealogie</small></span>
+  </a>
+  <nav class="tabs" id="tabs" aria-label="Hoofdmenu"></nav>
+  <div class="kop-rechts">
+    <button class="knop knop-zacht knop-klein" id="knop-uitloggen">Uitloggen</button>
+  </div>
+</header>
+<main id="app"><p class="laad">Laden…</p></main>
+<div class="melding" id="melding" hidden></div>
+<script>
+'use strict';
+/* ================================================================ basis */
+
+const TABS = [
+  ['overzicht', 'Overzicht', 'M3 11.5 12 4l9 7.5M5.5 10v9h13v-9'],
+  ['stamboom', 'Stamboom', 'M12 3v4M12 7 5 12v3M12 7l7 5v3M5 15v3M19 15v3M2.5 20h5M16.5 20h5M9.5 20h5'],
+  ['personen', 'Personen', 'M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c0-3.3 2.5-6 5.5-6s5.5 2.7 5.5 6M16 4.5a3.5 3.5 0 0 1 0 7M17 14.2c2.6.5 4.5 2.9 4.5 5.8'],
+  ['bronnen', 'Bronnen', 'M4 4.5h9.5L19 10v9.5H4zM13 4.5V10h5.5M7.5 14h8M7.5 17h5'],
+  ['beheer', 'Beheer', 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4ZM19.4 14.6l1.5 1.2-1.8 3.1-1.8-.7a7 7 0 0 1-1.6.9l-.3 1.9h-3.6l-.3-1.9a7 7 0 0 1-1.6-.9l-1.8.7-1.8-3.1 1.5-1.2a7 7 0 0 1 0-1.9L5.3 10l1.8-3.1 1.8.7a7 7 0 0 1 1.6-.9l.3-1.9h3.6l.3 1.9a7 7 0 0 1 1.6.9l1.8-.7 1.8 3.1-1.5 1.2a7 7 0 0 1 0 1.9Z'],
+];
+
+const staat = {
+  overzicht: null,
+  personen: { q: '', geslacht: '', levend: '', sorteer: 'naam', totaal: 0, lijst: [] },
+  boom: { id: null, richting: 'voorouders', generaties: 4 },
+  personenLijst: [],
+};
+
+const app = document.getElementById('app');
+const meldingEl = document.getElementById('melding');
+let meldingTimer = null;
+
+function meld(tekst, soort) {
+  meldingEl.textContent = tekst;
+  meldingEl.className = 'melding' + (soort === 'fout' ? ' fout' : '');
+  meldingEl.hidden = false;
+  clearTimeout(meldingTimer);
+  meldingTimer = setTimeout(() => { meldingEl.hidden = true; }, soort === 'fout' ? 6000 : 3200);
+}
+
+async function api(pad, opties = {}) {
+  const antwoord = await fetch(pad, {
+    headers: opties.body ? { 'content-type': 'application/json' } : {},
+    credentials: 'same-origin',
+    ...opties,
+  });
+  if (antwoord.status === 401) { location.href = '/inloggen.html'; throw new Error('niet ingelogd'); }
+  const data = await antwoord.json().catch(() => ({}));
+  if (!antwoord.ok) throw new Error(data.fout || 'Er ging iets mis');
+  return data;
+}
+
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+const MAANDEN_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+
+/** ISO ('1831-03-14' | '1831-03' | '1831') naar leesbare Nederlandse datum. */
+function datum(iso, lang) {
+  const t = String(iso || '').trim();
+  if (!t) return '';
+  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${Number(m[3])} ${(lang ? MAANDEN : MAANDEN_KORT)[Number(m[2]) - 1]} ${m[1]}`;
+  m = t.match(/^(\d{4})-(\d{2})$/);
+  if (m) return `${(lang ? MAANDEN : MAANDEN_KORT)[Number(m[2]) - 1]} ${m[1]}`;
+  return t;
+}
+function leven(p) {
+  if (!p) return '';
+  const g = p.geboortejaar || (p.geboortedatum ? String(p.geboortedatum).slice(0, 4) : '');
+  const s = p.sterfjaar || '';
+  if (g && s) return `${g} – ${s}`;
+  if (g) return `${g} –`;
+  if (s) return `† ${s}`;
+  return '';
+}
+function initialen(p) {
+  const letters = `${(p.voornamen || p.roepnaam || '')[0] || ''}${(p.achternaam || '')[0] || ''}`.toUpperCase();
+  return letters || '?';
+}
+function avatar(p, maat = 44) {
+  const stijl = `width:${maat}px;height:${maat}px`;
+  if (p.foto) return `<img class="avatar" style="${stijl}" src="/media/${encodeURIComponent(p.foto)}" alt="">`;
+  const kleur = p.geslacht === 'v' ? 'vrouw' : p.geslacht === 'm' ? 'man' : 'onbekend';
+  return `<span class="avatar avatar-tekst ${kleur}" style="${stijl}">${esc(initialen(p))}</span>`;
+}
+function persoonKaart(p) {
+  return `<button class="pk" data-persoon="${p.id}">
+    ${avatar(p, 46)}
+    <span class="pk-tekst">
+      <span class="pk-naam">${esc(p.naam)}</span>
+      <span class="pk-datum">${esc(leven(p))}${p.beroep ? ' · ' + esc(p.beroep) : ''}</span>
+      ${p.geboorteplaats ? `<span class="pk-plaats">${esc(p.geboorteplaats)}</span>` : ''}
+    </span>
+  </button>`;
+}
+function mini(p, rol) {
+  return `<button class="mini" data-persoon="${p.id}">
+    ${avatar(p, 30)}
+    <span style="min-width:0"><span class="mini-naam">${esc(p.naam)}</span><br>
+    <span class="mini-datum">${esc(leven(p))}</span></span>
+    ${rol ? `<span class="rol-label">${esc(rol)}</span>` : ''}
+  </button>`;
+}
+
+/* ================================================================ menu & route */
+
+function tekenTabs() {
+  const huidig = (location.hash.replace(/^#/, '').split('/')[0]) || 'overzicht';
+  document.getElementById('tabs').innerHTML = TABS.map(([sleutel, label, icoon]) => `
+    <button class="tab ${sleutel === huidig ? 'actief' : ''}" data-tab="${sleutel}">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icoon}"/></svg>${label}
+    </button>`).join('');
+}
+
+async function route() {
+  tekenTabs();
+  const hash = location.hash.replace(/^#/, '') || 'overzicht';
+  const [deel, arg] = hash.split('/');
+  window.scrollTo(0, 0);
+  try {
+    if (deel === 'persoon' && arg) return await toonPersoon(Number(arg));
+    if (deel === 'stamboom') return await toonStamboom(arg ? Number(arg) : null);
+    if (deel === 'personen') return await toonPersonen();
+    if (deel === 'bronnen') return await toonBronnen();
+    if (deel === 'beheer') return await toonBeheer();
+    return await toonOverzicht();
+  } catch (e) {
+    if (e.message === 'niet ingelogd') return;
+    app.innerHTML = `<div class="kaart"><h2>Er ging iets mis</h2><p class="klein">${esc(e.message)}</p>
+      <button class="knop knop-zacht" onclick="location.reload()">Opnieuw laden</button></div>`;
+  }
+}
+window.addEventListener('hashchange', route);
+
+document.getElementById('tabs').addEventListener('click', (e) => {
+  const knop = e.target.closest('[data-tab]');
+  if (knop) location.hash = '#' + knop.dataset.tab;
+});
+document.getElementById('knop-uitloggen').addEventListener('click', async () => {
+  await fetch('/api/logout', { method: 'POST' });
+  location.href = '/inloggen.html';
+});
+document.addEventListener('click', (e) => {
+  const knop = e.target.closest('[data-persoon]');
+  if (knop) {
+    e.preventDefault();
+    location.hash = '#persoon/' + knop.dataset.persoon;
+    return;
+  }
+  const tab = e.target.closest('[data-ga]');
+  if (tab) { e.preventDefault(); location.hash = '#' + tab.dataset.ga; }
+});
+
+/* ================================================================ overzicht */
+
+function zoekWidget(id, placeholder) {
+  return `<div class="zoek" id="${id}">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+      stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+    <input type="search" placeholder="${esc(placeholder)}" autocomplete="off" aria-label="Zoek een persoon">
+    <div class="zoek-resultaten" hidden></div>
+  </div>`;
+}
+
+function koppelZoek(id) {
+  const vak = document.getElementById(id);
+  if (!vak) return;
+  const invoer = vak.querySelector('input');
+  const uitslag = vak.querySelector('.zoek-resultaten');
+  let laatste = 0;
+  invoer.addEventListener('input', async () => {
+    const q = invoer.value.trim();
+    if (q.length < 2) { uitslag.hidden = true; return; }
+    const mijn = ++laatste;
+    try {
+      const d = await api('/api/zoek?limit=6&q=' + encodeURIComponent(q));
+      if (mijn !== laatste) return;
+      if (!d.personen.length) {
+        uitslag.innerHTML = `<button disabled style="color:#5b6b82">Niemand gevonden voor “${esc(q)}”</button>`;
+      } else {
+        uitslag.innerHTML = d.personen.map((p) => `<button data-persoon="${p.id}">
+          ${avatar(p, 28)}<span><strong>${esc(p.naam)}</strong><br><span class="mini-datum">${esc(leven(p))}</span></span>
+        </button>`).join('');
+      }
+      uitslag.hidden = false;
+    } catch { uitslag.hidden = true; }
+  });
+  invoer.addEventListener('blur', () => setTimeout(() => { uitslag.hidden = true; }, 180));
+  invoer.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const eerste = uitslag.querySelector('[data-persoon]');
+      if (eerste) location.hash = '#persoon/' + eerste.dataset.persoon;
+    }
+  });
+}
+
+async function toonOverzicht() {
+  if (!staat.overzicht) staat.overzicht = await api('/api/overzicht');
+  const o = staat.overzicht;
+  const naamFamilie = o.familie_naam || 'de familie';
+  app.innerHTML = `
+  <section class="hero">
+    <div class="klein" style="letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:#1e73be">Familiearchief</div>
+    <h1>De stamboom van ${esc(naamFamilie)}</h1>
+    <p class="ondertitel">${o.van && o.tot ? `${o.van} – ${o.tot}. ` : ''}Zeven generaties, ${o.totaal} personen,
+      met de akten, foto’s en verhalen die erbij horen. Alles staat op je eigen server.</p>
+    <div class="hero-acties">
+      <a class="knop" href="#stamboom">Bekijk de stamboom</a>
+      <a class="knop knop-zacht" href="#personen">Alle personen</a>
+    </div>
+    <div style="margin-top:20px;max-width:520px">${zoekWidget('zoek-overzicht', 'Zoek een naam, plaats of beroep…')}</div>
+    <div class="stat-rij">
+      <div class="stat"><b>${o.totaal}</b><span>personen</span></div>
+      <div class="stat"><b>${o.relaties}</b><span>relaties</span></div>
+      <div class="stat"><b>${o.gebeurtenissen}</b><span>gebeurtenissen</span></div>
+      <div class="stat"><b>${o.fotos}</b><span>foto’s</span></div>
+      <div class="stat"><b>${o.bronnen}</b><span>bronnen</span></div>
+      <div class="stat"><b>${o.van && o.tot ? o.tot - o.van : '—'}</b><span>jaar overspanning</span></div>
+    </div>
+  </section>
+
+  <div class="raster twee">
+    <div>
+      <div class="sectie-kop"><h2>Recent toegevoegd</h2><a class="klein" href="#personen">Alles bekijken →</a></div>
+      <div class="lijst">${o.recent.map(persoonKaart).join('')}</div>
+    </div>
+    <div>
+      <div class="kaart" style="margin-bottom:14px">
+        <div class="kaart-kop"><h3>Oudste voorouder</h3></div>
+        ${o.oudste ? persoonKaart(o.oudste) : '<p class="klein">Nog niemand in de database.</p>'}
+        ${o.oudste && o.oudste.bio ? `<p class="klein" style="margin-top:10px">${esc(o.oudste.bio).slice(0, 220)}…</p>` : ''}
+      </div>
+      <div class="kaart" style="margin-bottom:14px">
+        <div class="kaart-kop"><h3>Achternamen</h3></div>
+        <div class="chips">${o.topAchternamen.map((a) => `<span class="chip zacht">${esc(a.achternaam)} · ${a.n}</span>`).join('') || '<span class="klein">—</span>'}</div>
+      </div>
+      <div class="kaart">
+        <div class="kaart-kop"><h3>Plaatsen</h3></div>
+        <div class="chips">${o.plaatsen.map((p) => `<span class="chip zacht">${esc(p.plaats)} · ${p.n}</span>`).join('') || '<span class="klein">—</span>'}</div>
+      </div>
+    </div>
+  </div>
+
+  <section class="sectie">
+    <div class="sectie-kop"><h2>Begin bij een stamouder</h2><span class="klein">De oudste generaties met nakomelingen</span></div>
+    <div class="raster kaarten">${o.wortels.map((p) => `<div class="kaart" style="padding:0">${persoonKaart(p)}</div>`).join('') ||
+      '<p class="klein">Nog geen stamouders gevonden.</p>'}</div>
+  </section>`;
+  koppelZoek('zoek-overzicht');
+}
+
+/* ================================================================ personen */
+
+async function toonPersonen() {
+  app.innerHTML = `
+  <div class="kop-rij">
+    <div><h1>Personen</h1><p>Zoek op naam, plaats, beroep of iets uit de biografie.</p></div>
+    <span class="klein" id="personen-teller"></span>
+  </div>
+  <div class="kaart" style="margin-bottom:16px">
+    <div id="personen-zoek">${zoekWidget('zoek-personen', 'Zoek in alle personen…')}</div>
+    <div class="filter-rij" style="margin:12px 0 0">
+      <select id="filter-geslacht" style="width:auto">
+        <option value="">Iedereen</option><option value="m">Mannen</option><option value="v">Vrouwen</option>
+      </select>
+      <select id="filter-levend" style="width:auto">
+        <option value="">Levend en overleden</option>
+        <option value="ja">Alleen levend</option>
+        <option value="nee">Alleen overleden</option>
+      </select>
+      <select id="filter-sorteer" style="width:auto">
+        <option value="naam">Sorteer op achternaam</option>
+        <option value="geboorte">Sorteer op geboortejaar</option>
+        <option value="recent">Laatst toegevoegd</option>
+      </select>
+    </div>
+  </div>
+  <div class="lijst" id="personen-lijst"><p class="laad">Laden…</p></div>`;
+  const invoer = document.querySelector('#zoek-personen input');
+  invoer.value = staat.personen.q;
+  document.getElementById('filter-geslacht').value = staat.personen.geslacht;
+  document.getElementById('filter-levend').value = staat.personen.levend;
+  document.getElementById('filter-sorteer').value = staat.personen.sorteer;
+  koppelZoek('zoek-personen');
+  let timer = null;
+  invoer.addEventListener('input', () => {
+    staat.personen.q = invoer.value.trim();
+    clearTimeout(timer);
+    timer = setTimeout(laadPersonenLijst, 220);
+  });
+  for (const id of ['filter-geslacht', 'filter-levend', 'filter-sorteer']) {
+    document.getElementById(id).addEventListener('change', () => {
+      staat.personen.geslacht = document.getElementById('filter-geslacht').value;
+      staat.personen.levend = document.getElementById('filter-levend').value;
+      staat.personen.sorteer = document.getElementById('filter-sorteer').value;
+      laadPersonenLijst();
+    });
+  }
+  await laadPersonenLijst();
+}
+
+async function laadPersonenLijst() {
+  const houder = document.getElementById('personen-lijst');
+  if (!houder) return;
+  const f = staat.personen;
+  const d = await api(`/api/personen?limit=200&q=${encodeURIComponent(f.q)}&geslacht=${f.geslacht}&levend=${f.levend}&sorteer=${f.sorteer}`);
+  staat.personen.lijst = d.personen;
+  staat.personen.totaal = d.totaal;
+  const teller = document.getElementById('personen-teller');
+  if (teller) teller.textContent = `${d.personen.length} van ${d.totaal} personen`;
+  houder.innerHTML = d.personen.length
+    ? d.personen.map(persoonKaart).join('')
+    : `<div class="kaart"><p>Geen personen gevonden${f.q ? ` voor “${esc(f.q)}”` : ''}.</p></div>`;
+}
+
+/* ================================================================ persoon */
+
+async function toonPersoon(id) {
+  const d = await api('/api/personen/' + id);
+  if (!d) throw new Error('Persoon niet gevonden');
+  const p = d.persoon;
+  const hat = (soort) => ({ geboorte: 'Geboorte', huwelijk: 'Huwelijk', overlijden: 'Overlijden', beroep: 'Beroep', verhuizing: 'Verhuizing', begraven: 'Begrafenis', doop: 'Doop', militair: 'Militaire dienst' }[soort] || 'Gebeurtenis');
+
+  const tijdlijn = [];
+  if (p.geboortedatum || p.geboorteplaats) {
+    tijdlijn.push({ datum: p.geboortedatum, soort: 'geboorte', titel: 'Geboren', plaats: p.geboorteplaats, tekst: '' });
+  }
+  for (const g of d.gebeurtenissen) tijdlijn.push({ datum: g.datum, soort: g.soort, titel: hat(g.soort), plaats: g.plaats, tekst: g.omschrijving, bron: g.bron_titel });
+  if (p.sterfdatum || p.sterfplaats) {
+    tijdlijn.push({ datum: p.sterfdatum, soort: 'sterf', titel: 'Overleden', plaats: p.sterfplaats, tekst: '', sterf: true });
+  }
+  tijdlijn.sort((a, b) => String(a.datum || '9999').localeCompare(String(b.datum || '9999')));
+
+  const ouderLabel = (o) => o.rol || (o.persoon.geslacht === 'v' ? 'moeder' : 'vader');
+  app.innerHTML = `
+  <button class="knop knop-stil knop-klein" data-ga="personen" style="margin-bottom:14px">← Personen</button>
+  <section class="kaart" style="padding:22px">
+    <div class="persoon-kop">
+      ${p.foto ? `<img class="persoon-foto" src="/media/${encodeURIComponent(p.foto)}" alt="Portret van ${esc(p.naam)}">`
+        : `<div class="persoon-foto avatar-tekst ${p.geslacht === 'v' ? 'vrouw' : p.geslacht === 'm' ? 'man' : 'onbekend'}"
+             style="display:flex;align-items:center;justify-content:center;font-size:2rem">${esc(initialen(p))}</div>`}
+      <div class="persoon-kop-tekst">
+        <div class="chips" style="margin-bottom:8px">
+          <span class="chip ${p.geslacht === 'v' ? 'zacht' : 'zacht'}"><span class="dot ${p.geslacht === 'v' ? 'vrouw' : p.geslacht === 'm' ? 'man' : 'onbekend'}"></span>
+            ${p.geslacht === 'v' ? 'Vrouw' : p.geslacht === 'm' ? 'Man' : 'Onbekend'}</span>
+          ${p.levend ? '<span class="chip zacht">Levend</span>' : ''}
+          ${d.kinderen.length ? `<span class="chip zacht">${d.kinderen.length} kind${d.kinderen.length === 1 ? '' : 'eren'}</span>` : ''}
+        </div>
+        <div class="persoon-naam">${esc(p.naam)}</div>
+        <div class="persoon-leven">${p.geboortedatum ? datum(p.geboortedatum, true) : (p.geboortejaar || '?')}${p.geboorteplaats ? ' · ' + esc(p.geboorteplaats) : ''}
+          ${p.sterfdatum ? ` &nbsp;—&nbsp; † ${datum(p.sterfdatum, true)}` : ''}${p.sterfplaats ? ' · ' + esc(p.sterfplaats) : ''}</div>
+        ${p.beroep ? `<div class="klein" style="margin-top:6px">Beroep: <strong style="color:var(--tekst)">${esc(p.beroep)}</strong></div>` : ''}
+        <div class="persoon-acties">
+          <a class="knop" href="#stamboom/${p.id}">In de stamboom</a>
+          <a class="knop knop-zacht" href="#beheer">Bewerken</a>
+        </div>
+      </div>
+    </div>
+    ${p.bio ? `<p style="margin-top:18px;max-width:75ch">${esc(p.bio)}</p>` : ''}
+  </section>
+
+  <div class="raster twee" style="margin-top:16px">
+    <section class="kaart">
+      <div class="kaart-kop"><h2>Levensloop</h2><span class="klein">${tijdlijn.length} momenten</span></div>
+      ${tijdlijn.length ? `<div class="tijdlijn">${tijdlijn.map((t) => `
+        <div class="tl-item ${t.sterf ? 'sterf' : ''}">
+          <div class="tl-datum">${esc(datum(t.datum) || 'Datum onbekend')}${t.plaats ? ' · ' + esc(t.plaats) : ''}</div>
+          <div class="tl-titel">${esc(t.titel)}</div>
+          ${t.tekst ? `<div class="tl-tekst">${esc(t.tekst)}</div>` : ''}
+          ${t.bron ? `<div class="tl-bron">Bron: ${esc(t.bron)}</div>` : ''}
+        </div>`).join('')}</div>` : '<p class="klein">Nog geen gebeurtenissen vastgelegd.</p>'}
+    </section>
+
+    <div>
+      <section class="kaart" style="margin-bottom:14px">
+        <div class="kaart-kop"><h2>Gezin</h2></div>
+        <div class="gezin-blok">
+          <h4>Ouders</h4>
+          ${d.ouders.length ? d.ouders.map((o) => mini(o.persoon, ouderLabel(o))).join('') : '<p class="klein">Niet bekend.</p>'}
+          <h4>Partners</h4>
+          ${d.partners.length ? d.partners.map((o) => mini(o.persoon, o.status || '')).join('') : '<p class="klein">Geen partner vastgelegd.</p>'}
+          <h4>Kinderen</h4>
+          ${d.kinderen.length ? d.kinderen.map((o) => mini(o.persoon, '')).join('') : '<p class="klein">Geen kinderen vastgelegd.</p>'}
+          ${d.broers_zussen.length ? `<h4>Broers en zussen</h4>${d.broers_zussen.map((b) => mini(b, '')).join('')}` : ''}
+        </div>
+      </section>
+      <section class="kaart">
+        <div class="kaart-kop"><h3>Foto’s</h3><span class="klein">${d.fotos.length}</span></div>
+        ${d.fotos.length ? `<div class="galerij">${d.fotos.map((f) => `<figure>
+            <img src="/media/${encodeURIComponent(f.bestand)}" alt="${esc(f.bijschrift || 'Foto')}" loading="lazy">
+            <figcaption>${esc(f.bijschrift || 'Zonder bijschrift')}${f.jaar ? ' · ' + esc(f.jaar) : ''}</figcaption>
+          </figure>`).join('')}</div>` : '<p class="klein">Nog geen foto’s.</p>'}
+      </section>
+    </div>
+  </div>
+
+  ${d.bronnen.length ? `<section class="kaart" style="margin-top:16px">
+    <div class="kaart-kop"><h2>Bronnen bij deze persoon</h2></div>
+    <div class="lijst">${d.bronnen.map((b) => `<div style="padding:8px 0;border-bottom:1px solid var(--lijn)">
+      <strong style="font-size:.9rem">${esc(b.titel)}</strong>
+      <div class="klein">${esc([b.auteur, b.jaar, b.bewaarplaats].filter(Boolean).join(' · '))}</div>
+      ${b.citaat ? `<div class="klein" style="font-style:italic">“${esc(b.citaat)}”</div>` : ''}
+    </div>`).join('')}</div>
+  </section>` : ''}`;
+}
+
+/* ================================================================ stamboom */
+
+const BOX_W = 208, BOX_H = 66, KOL_GAP = 62, RIJ = 86;
+
+async function toonStamboom(id) {
+  if (id) staat.boom.id = id;
+  if (!staat.boom.id) {
+    if (!staat.overzicht) staat.overzicht = await api('/api/overzicht');
+    const o = staat.overzicht;
+    staat.boom.id = o.midden || (o.wortels[0] && o.wortels[0].id) || (o.recent[0] && o.recent[0].id) || null;
+  }
+  if (!staat.boom.id) {
+    app.innerHTML = `<div class="kaart"><h2>Nog niemand om te tonen</h2>
+      <p class="klein">Voeg eerst personen toe via Beheer.</p><a class="knop" href="#beheer">Naar beheer</a></div>`;
+    return;
+  }
+  if (!staat.personenLijst.length) {
+    const d = await api('/api/personen?limit=200&sorteer=naam');
+    staat.personenLijst = d.personen;
+  }
+  const opties = staat.personenLijst.map((p) =>
+    `<option value="${p.id}" ${p.id === staat.boom.id ? 'selected' : ''}>${esc(p.naam)}${leven(p) ? ' (' + esc(leven(p)) + ')' : ''}</option>`).join('');
+  app.innerHTML = `
+  <div class="kop-rij">
+    <div><h1>Stamboom</h1><p>Sleep om te verschuiven, scroll om te zoomen, klik op een persoon.</p></div>
+  </div>
+  <div class="boom-toolbar">
+    <div class="veld"><label for="boom-persoon">Vertrekpunt</label>
+      <select id="boom-persoon">${opties}</select></div>
+    <div class="veld"><label>Richting</label>
+      <div class="schakel" id="boom-richting">
+        <button data-richting="voorouders" class="${staat.boom.richting === 'voorouders' ? 'actief' : ''}">Voorouders</button>
+        <button data-richting="nakomelingen" class="${staat.boom.richting === 'nakomelingen' ? 'actief' : ''}">Nakomelingen</button>
+      </div></div>
+    <div class="veld"><label for="boom-generaties">Generaties</label>
+      <select id="boom-generaties">${[2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === staat.boom.generaties ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+  </div>
+  <div class="boom-vlak" id="boom-vlak">
+    <p class="laad" style="padding:20px">Stamboom tekenen…</p>
+    <div class="boom-knoppen">
+      <button id="zoom-in" title="Inzoomen" aria-label="Inzoomen">+</button>
+      <button id="zoom-uit" title="Uitzoomen" aria-label="Uitzoomen">−</button>
+      <button id="zoom-pas" title="Alles in beeld" aria-label="Alles in beeld">⤢</button>
+    </div>
+    <div class="legenda"><span><span class="dot man"></span>man</span><span><span class="dot vrouw"></span>vrouw</span><span><span class="dot onbekend"></span>onbekend</span></div>
+  </div>`;
+  document.getElementById('boom-persoon').addEventListener('change', (e) => {
+    staat.boom.id = Number(e.target.value);
+    tekenBoom();
+  });
+  document.getElementById('boom-generaties').addEventListener('change', (e) => {
+    staat.boom.generaties = Number(e.target.value);
+    tekenBoom();
+  });
+  document.getElementById('boom-richting').addEventListener('click', (e) => {
+    const knop = e.target.closest('[data-richting]');
+    if (!knop) return;
+    staat.boom.richting = knop.dataset.richting;
+    for (const b of document.querySelectorAll('#boom-richting button')) b.classList.toggle('actief', b === knop);
+    tekenBoom();
+  });
+  await tekenBoom();
+}
+
+function knoopVak(p, x, y, w = BOX_W, h = BOX_H) {
+  const kleur = p.geslacht === 'v' ? '#e2718f' : p.geslacht === 'm' ? '#2ea3f2' : '#94a3b8';
+  const naam = String(p.naam || 'Onbekend');
+  const kort = naam.length > 24 ? naam.slice(0, 23) + '…' : naam;
+  const onder = [p.leven || leven(p), p.geboorteplaats].filter(Boolean).join(' · ');
+  return `<g class="knoop" data-persoon="${p.id}" tabindex="0" role="button" aria-label="${esc(naam)}">
+    <rect class="kader" x="${x}" y="${y}" width="${w}" height="${h}" rx="12"/>
+    <rect x="${x}" y="${y}" width="4.5" height="${h}" rx="2.2" fill="${kleur}"/>
+    <text class="naam" x="${x + 16}" y="${y + 27}">${esc(kort)}</text>
+    <text class="data" x="${x + 16}" y="${y + 46}">${esc(onder || 'Data onbekend')}</text>
+  </g>`;
+}
+
+function onbekendVak(x, y, w = BOX_W, h = BOX_H) {
+  return `<g class="knoop onbekend" aria-hidden="true">
+    <rect class="kader" x="${x}" y="${y}" width="${w}" height="${h}" rx="12"/>
+    <text class="data" x="${x + 16}" y="${y + 39}" style="font-style:italic">Onbekend</text>
+  </g>`;
+}
+
+async function tekenBoom() {
+  const vlak = document.getElementById('boom-vlak');
+  if (!vlak) return;
+  const { id, richting, generaties } = staat.boom;
+  const d = await api(`/api/stamboom?persoon=${id}&richting=${richting}&generaties=${generaties}`);
+  let svg = '';
+  let breedte = 0, hoogte = 0;
+  let anker = null;
+
+  if (richting === 'voorouders') {
+    const lagen = d.lagen;
+    const maxGen = Math.max(1, lagen.length - 1);
+    const rijen = 2 ** maxGen;
+    const TOP = 52;
+    hoogte = rijen * RIJ + TOP;
+    breedte = lagen.length * (BOX_W + KOL_GAP);
+    const knopen = [];
+    const strepen = [];
+    const GENERATIES = ['Proband', 'Ouders', 'Grootouders', 'Overgrootouders', 'Betovergrootouders', 'Oudovergrootouders', 'Ouder nog'];
+    const pos = (g, i) => ({ x: g * (BOX_W + KOL_GAP) + 12, y: TOP + (i + 0.5) * (rijen / 2 ** g) * RIJ - BOX_H / 2 });
+    lagen.forEach((_, g) => {
+      if (!GENERATIES[g]) return;
+      strepen.push(`<text class="genlabel" x="${g * (BOX_W + KOL_GAP) + 14}" y="30">${GENERATIES[g]}</text>`);
+    });
+    anker = { x: 12 + BOX_W / 2, y: TOP + 0.5 * rijen * RIJ };
+    lagen.forEach((laag, g) => laag.forEach((p, i) => {
+      if (!p) {
+        // Lege sleuven tekenen: zo lees je meteen waar de lijn stopt.
+        if (g > 0) {
+          const leeg = pos(g, i);
+          knopen.push(onbekendVak(leeg.x, leeg.y));
+        }
+        return;
+      }
+      const { x, y } = pos(g, i);
+      knopen.push(knoopVak(p, x, y));
+      if (g > 0) {
+        const ouderIndex = Math.floor(i / 2);
+        const ouder = lagen[g - 1][ouderIndex];
+        if (ouder) {
+          const van = pos(g - 1, ouderIndex);
+          const x1 = van.x + BOX_W, y1 = van.y + BOX_H / 2;
+          const x2 = x, y2 = y + BOX_H / 2;
+          const mx = x1 + KOL_GAP / 2;
+          const pad = Math.abs(y2 - y1) > 0.5
+            ? `M${x1} ${y1} H${mx} V${y2} H${x2}`
+            : `M${x1} ${y1} H${x2}`;
+          strepen.push(`<path class="streep" d="${pad}"/>`);
+        }
+      }
+    }));
+    svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${breedte} ${hoogte}">${strepen.join('')}${knopen.join('')}</svg>`;
+  } else {
+    const boom = d.boom;
+    if (!boom) { vlak.innerHTML = '<p class="laad" style="padding:20px">Geen nakomelingen.</p>'; return; }
+    if (!boom.kinderen || !boom.kinderen.length) {
+      vlak.innerHTML = '<p class="laad" style="padding:20px">Deze persoon heeft geen nakomelingen in de stamboom — kies iemand uit een oudere generatie.</p>';
+      return;
+    }
+    let cursor = 0;
+    const XGAP = 26, YGAP = 52;
+    const eigenBreedte = (k) => (k.partners && k.partners.length ? BOX_W + 14 + 170 : BOX_W);
+    function leg(knoop, diepte) {
+      knoop._d = diepte;
+      if (!knoop.kinderen || !knoop.kinderen.length) {
+        knoop._x = cursor;
+        cursor += eigenBreedte(knoop) + XGAP;
+      } else {
+        for (const kind of knoop.kinderen) leg(kind, diepte + 1);
+        const eerste = knoop.kinderen[0], laatste = knoop.kinderen[knoop.kinderen.length - 1];
+        knoop._x = (eerste._x + laatste._x) / 2;
+        if (knoop._x + eigenBreedte(knoop) + XGAP > cursor) cursor = knoop._x + eigenBreedte(knoop) + XGAP;
+      }
+      knoop._y = diepte * (BOX_H + YGAP);
+    }
+    leg(boom, 0);
+    const knopen = [], strepen = [];
+    const loop = (knoop) => {
+      knopen.push(knoopVak(knoop, knoop._x, knoop._y));
+      if (knoop.partners && knoop.partners.length) {
+        const partner = knoop.partners[0];
+        const px = knoop._x + BOX_W + 14;
+        knopen.push(`<g class="knoop" data-persoon="${partner.id}" tabindex="0" role="button" aria-label="${esc(partner.naam)}">
+          <rect class="kader" x="${px}" y="${knoop._y + 6}" width="170" height="${BOX_H - 12}" rx="11"/>
+          <rect x="${px}" y="${knoop._y + 6}" width="4" height="${BOX_H - 12}" rx="2" fill="#e2718f"/>
+          <text class="naam" x="${px + 14}" y="${knoop._y + 30}" style="font-size:12px">${esc(partner.naam.length > 19 ? partner.naam.slice(0, 18) + '…' : partner.naam)}</text>
+          <text class="plaats" x="${px + 14}" y="${knoop._y + 46}">${esc(partner.leven || leven(partner) || '')}</text>
+        </g>`);
+        strepen.push(`<path class="streep partner" d="M${knoop._x + BOX_W} ${knoop._y + BOX_H / 2} H${px}"/>`);
+      }
+      for (const kind of knoop.kinderen || []) {
+        const x1 = knoop._x + BOX_W / 2, y1 = knoop._y + BOX_H;
+        const x2 = kind._x + BOX_W / 2, y2 = kind._y;
+        const my = y1 + YGAP / 2;
+        strepen.push(`<path class="streep" d="M${x1} ${y1} V${my} H${x2} V${y2}"/>`);
+        loop(kind);
+      }
+    };
+    loop(boom);
+    breedte = Math.max(cursor, BOX_W * 2) + 20;
+    hoogte = generaties * (BOX_H + YGAP) + 20;
+    anker = { x: boom._x + BOX_W / 2, y: boom._y + BOX_H / 2 };
+    svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${breedte} ${hoogte}">${strepen.join('')}${knopen.join('')}</svg>`;
+  }
+
+  vlak.querySelectorAll('svg, .laad').forEach((el) => el.remove());
+  vlak.insertAdjacentHTML('afterbegin', svg);
+  const svgEl = vlak.querySelector('svg');
+  svgEl.addEventListener('click', (e) => {
+    const knoop = e.target.closest('[data-persoon]');
+    if (knoop) location.hash = '#persoon/' + knoop.dataset.persoon;
+  });
+  svgEl.addEventListener('keydown', (e) => {
+    const knoop = e.target.closest('[data-persoon]');
+    if (knoop && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); location.hash = '#persoon/' + knoop.dataset.persoon; }
+  });
+  maakZoom(svgEl, breedte, hoogte, anker || { x: breedte / 2, y: hoogte / 2 });
+}
+
+/** Slepen en zoomen op de SVG-viewBox. */
+function maakZoom(svg, breedte, hoogte, anker) {
+  const basis = { x: 0, y: 0, w: breedte, h: hoogte };
+  // Beginstand: nooit verder uitvergroten dan 1:1 (één knoop mag niet levensgroot worden)
+  // en nooit kleiner dan 0,62 (namen moeten leesbaar blijven) — de rest doe je met slepen.
+  const vlak = svg.parentElement;
+  const pw = vlak.clientWidth || 1000;
+  const ph = vlak.clientHeight || 600;
+  const passend = Math.min(pw / breedte, ph / hoogte);
+  const beginSchaal = Math.min(1, Math.max(0.62, passend));
+  const beginW = pw / beginSchaal;
+  const beginH = ph / beginSchaal;
+  let vb = { x: anker.x - beginW / 2, y: anker.y - beginH / 2, w: beginW, h: beginH };
+  // Nooit lege ruimte links of boven tonen: klem de beginstand op de inhoud.
+  vb.x = breedte <= beginW ? (breedte - beginW) / 2 : Math.max(0, Math.min(breedte - beginW, vb.x));
+  vb.y = hoogte <= beginH ? (hoogte - beginH) / 2 : Math.max(0, Math.min(hoogte - beginH, vb.y));
+  const pas = () => svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+  pas();
+  svg.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = svg.getBoundingClientRect();
+    const mx = vb.x + ((e.clientX - r.left) / r.width) * vb.w;
+    const my = vb.y + ((e.clientY - r.top) / r.height) * vb.h;
+    const k = e.deltaY > 0 ? 1.14 : 0.88;
+    const nieuwW = Math.min(basis.w * 1.6, Math.max(220, vb.w * k));
+    const nieuwH = nieuwW * (basis.h / basis.w);
+    vb = { x: mx - (mx - vb.x) * (nieuwW / vb.w), y: my - (my - vb.y) * (nieuwH / vb.h), w: nieuwW, h: nieuwH };
+    pas();
+  }, { passive: false });
+  let sleep = null;
+  svg.addEventListener('pointerdown', (e) => {
+    sleep = { x: e.clientX, y: e.clientY, vx: vb.x, vy: vb.y };
+    svg.classList.add('slepen');
+    svg.setPointerCapture(e.pointerId);
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (!sleep) return;
+    const r = svg.getBoundingClientRect();
+    vb.x = sleep.vx - ((e.clientX - sleep.x) / r.width) * vb.w;
+    vb.y = sleep.vy - ((e.clientY - sleep.y) / r.height) * vb.h;
+    pas();
+  });
+  const stop = () => { sleep = null; svg.classList.remove('slepen'); };
+  svg.addEventListener('pointerup', stop);
+  svg.addEventListener('pointercancel', stop);
+  const knopIn = document.getElementById('zoom-in');
+  const knopUit = document.getElementById('zoom-uit');
+  const knopPas = document.getElementById('zoom-pas');
+  if (knopIn) knopIn.onclick = () => {
+    const cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2;
+    const nieuwW = Math.max(220, vb.w * 0.8), nieuwH = nieuwW * (basis.h / basis.w);
+    vb = { x: cx - nieuwW / 2, y: cy - nieuwH / 2, w: nieuwW, h: nieuwH };
+    pas();
+  };
+  if (knopUit) knopUit.onclick = () => {
+    const cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2;
+    const nieuwW = Math.min(basis.w * 1.6, vb.w * 1.25), nieuwH = nieuwW * (basis.h / basis.w);
+    vb = { x: cx - nieuwW / 2, y: cy - nieuwH / 2, w: nieuwW, h: nieuwH };
+    pas();
+  };
+  if (knopPas) knopPas.onclick = () => { vb = { ...basis }; pas(); };
+}
+
+/* ================================================================ bronnen */
+
+async function toonBronnen() {
+  const d = await api('/api/bronnen');
+  app.innerHTML = `
+  <div class="kop-rij"><div><h1>Bronnen</h1><p>Waar de gegevens vandaan komen: akten, registers, kranten en fotoalbums.</p></div>
+    <span class="klein">${d.bronnen.length} bronnen</span></div>
+  ${d.bronnen.length ? `<div class="raster kaarten">${d.bronnen.map((b) => `<article class="kaart">
+      <div class="chips" style="margin-bottom:8px"><span class="chip">${esc(b.soort || 'Bron')}</span>${b.jaar ? `<span class="chip zacht">${esc(b.jaar)}</span>` : ''}</div>
+      <h3>${esc(b.titel)}</h3>
+      <p class="klein">${esc([b.auteur, b.bewaarplaats].filter(Boolean).join(' · '))}</p>
+      ${b.citaat ? `<p class="klein" style="font-style:italic;border-left:3px solid var(--lijn);padding-left:9px">“${esc(b.citaat)}”</p>` : ''}
+      ${b.url ? `<a class="klein" href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">${esc(b.url)}</a>` : ''}
+    </article>`).join('')}</div>`
+    : '<div class="kaart"><p>Nog geen bronnen. Voeg ze toe via Beheer.</p></div>'}`;
+}
+
+/* ================================================================ beheer */
+
+async function toonBeheer() {
+  const d = await api('/api/personen?limit=500&sorteer=naam');
+  staat.personenLijst = d.personen;
+  const keuzes = (kies) => d.personen.map((p) =>
+    `<option value="${p.id}" ${Number(kies) === p.id ? 'selected' : ''}>${esc(p.naam)}${leven(p) ? ' (' + esc(leven(p)) + ')' : ''}</option>`).join('');
+  const bronnen = (await api('/api/bronnen')).bronnen;
+  app.innerHTML = `
+  <div class="kop-rij"><div><h1>Beheer</h1><p>Alles wat toevoegt of verandert zit hier achter je beheerdersaccount.</p></div></div>
+  <div class="beheer-grid">
+
+    <section class="kaart" id="paneel-persoon">
+      <div class="kaart-kop"><h2 id="persoon-titel">Nieuwe persoon</h2>
+        <button class="knop knop-stil knop-klein" id="nieuw-persoon">Leeg formulier</button></div>
+      <form id="form-persoon" autocomplete="off">
+        <input type="hidden" name="id" value="">
+        <div class="veld-rij">
+          <div class="veld"><label for="f-voornamen">Voornamen</label><input type="text" id="f-voornamen" name="voornamen" required></div>
+          <div class="veld"><label for="f-roepnaam">Roepnaam</label><input type="text" id="f-roepnaam" name="roepnaam"></div>
+        </div>
+        <div class="veld-rij">
+          <div class="veld"><label for="f-tussenvoegsels">Tussenvoegsels</label><input type="text" id="f-tussenvoegsels" name="tussenvoegsels" placeholder="van, de, der"></div>
+          <div class="veld"><label for="f-achternaam">Achternaam</label><input type="text" id="f-achternaam" name="achternaam"></div>
+        </div>
+        <div class="veld-rij">
+          <div class="veld"><label for="f-geslacht">Geslacht</label>
+            <select id="f-geslacht" name="geslacht"><option value="">Onbekend</option><option value="m">Man</option><option value="v">Vrouw</option></select></div>
+          <div class="veld"><label for="f-beroep">Beroep</label><input type="text" id="f-beroep" name="beroep"></div>
+        </div>
+        <div class="veld-rij">
+          <div class="veld"><label for="f-geboortedatum">Geboortedatum</label><input type="text" id="f-geboortedatum" name="geboortedatum" placeholder="1831-03-14 of 1831"></div>
+          <div class="veld"><label for="f-geboorteplaats">Geboorteplaats</label><input type="text" id="f-geboorteplaats" name="geboorteplaats"></div>
+        </div>
+        <div class="veld-rij">
+          <div class="veld"><label for="f-sterfdatum">Sterfdatum</label><input type="text" id="f-sterfdatum" name="sterfdatum"></div>
+          <div class="veld"><label for="f-sterfplaats">Sterfplaats</label><input type="text" id="f-sterfplaats" name="sterfplaats"></div>
+        </div>
+        <div class="veld"><label for="f-bio">Biografie</label><textarea id="f-bio" name="bio" maxlength="8000"></textarea></div>
+        <div class="chips" style="margin-bottom:10px">
+          <button type="submit" class="knop">Opslaan</button>
+          <button type="button" class="knop knop-gevaar" id="verwijder-persoon" hidden>Verwijderen</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="kaart">
+      <div class="kaart-kop"><h2>Persoon bewerken</h2></div>
+      <div class="veld"><label for="kies-persoon">Kies een persoon</label>
+        <select id="kies-persoon"><option value="">— kies —</option>${keuzes()}</select></div>
+      <p class="klein">Het formulier links vult zich met de gegevens. Wijzigingen worden direct opgeslagen.</p>
+    </section>
+
+    <section class="kaart">
+      <div class="kaart-kop"><h2>Relatie toevoegen</h2></div>
+      <form id="form-relatie">
+        <div class="veld"><label for="r-soort">Soort</label>
+          <select id="r-soort" name="soort"><option value="ouder">Ouder van…</option><option value="partner">Partner van…</option></select></div>
+        <div class="veld"><label for="r-a">Kind / persoon A</label><select id="r-a" name="persoon_a"><option value="">— kies —</option>${keuzes()}</select></div>
+        <div class="veld"><label for="r-b">Ouder / persoon B</label><select id="r-b" name="persoon_b"><option value="">— kies —</option>${keuzes()}</select></div>
+        <div class="veld" id="r-rol-veld"><label for="r-rol">Rol</label>
+          <select id="r-rol" name="rol"><option value="">Automatisch</option><option value="vader">Vader</option><option value="moeder">Moeder</option></select></div>
+        <div class="veld-rij" id="r-huwelijk-velden" hidden>
+          <div class="veld"><label for="r-datum">Huwelijksdatum</label><input type="text" id="r-datum" name="datum" placeholder="1900-05-12"></div>
+          <div class="veld"><label for="r-plaats">Plaats</label><input type="text" id="r-plaats" name="plaats"></div>
+        </div>
+        <button class="knop" type="submit">Relatie opslaan</button>
+      </form>
+    </section>
+
+    <section class="kaart">
+      <div class="kaart-kop"><h2>Gebeurtenis toevoegen</h2></div>
+      <form id="form-gebeurtenis">
+        <div class="veld"><label for="g-persoon">Persoon</label><select id="g-persoon" name="persoon_id"><option value="">— kies —</option>${keuzes()}</select></div>
+        <div class="veld-rij">
+          <div class="veld"><label for="g-soort">Soort</label>
+            <select id="g-soort" name="soort">
+              ${['beroep', 'anders', 'verhuizing', 'huwelijk', 'begraven', 'doop', 'militair'].map((s) => `<option value="${s}">${s}</option>`).join('')}
+            </select></div>
+          <div class="veld"><label for="g-datum">Datum</label><input type="text" id="g-datum" name="datum" placeholder="1924"></div>
+        </div>
+        <div class="veld"><label for="g-plaats">Plaats</label><input type="text" id="g-plaats" name="plaats"></div>
+        <div class="veld"><label for="g-omschrijving">Omschrijving</label><textarea id="g-omschrijving" name="omschrijving" style="min-height:64px"></textarea></div>
+        <div class="veld"><label for="g-bron">Bron (optioneel)</label>
+          <select id="g-bron" name="bron_id"><option value="">Geen</option>${bronnen.map((b) => `<option value="${b.id}">${esc(b.titel)}</option>`).join('')}</select></div>
+        <button class="knop" type="submit">Gebeurtenis opslaan</button>
+      </form>
+    </section>
+
+    <section class="kaart">
+      <div class="kaart-kop"><h2>Bron toevoegen</h2></div>
+      <form id="form-bron">
+        <div class="veld"><label for="b-titel">Titel</label><input type="text" id="b-titel" name="titel" required></div>
+        <div class="veld-rij">
+          <div class="veld"><label for="b-soort">Soort</label><input type="text" id="b-soort" name="soort" placeholder="Archief, krant, boek"></div>
+          <div class="veld"><label for="b-jaar">Jaar</label><input type="text" id="b-jaar" name="jaar"></div>
+        </div>
+        <div class="veld"><label for="b-auteur">Auteur / instelling</label><input type="text" id="b-auteur" name="auteur"></div>
+        <div class="veld"><label for="b-bewaarplaats">Bewaarplaats</label><input type="text" id="b-bewaarplaats" name="bewaarplaats"></div>
+        <div class="veld"><label for="b-url">Link</label><input type="text" id="b-url" name="url"></div>
+        <div class="veld"><label for="b-citaat">Citaat</label><textarea id="b-citaat" name="citaat" style="min-height:64px"></textarea></div>
+        <button class="knop" type="submit">Bron opslaan</button>
+      </form>
+    </section>
+
+    <section class="kaart">
+      <div class="kaart-kop"><h2>Foto toevoegen</h2></div>
+      <form id="form-foto">
+        <div class="veld"><label for="fo-persoon">Persoon</label><select id="fo-persoon" name="persoon_id"><option value="">— kies —</option>${keuzes()}</select></div>
+        <div class="veld"><label for="fo-bestand">Afbeelding (PNG, JPEG of WebP, max. 8 MB)</label><input type="file" id="fo-bestand" accept="image/png,image/jpeg,image/webp"></div>
+        <div class="veld-rij">
+          <div class="veld"><label for="fo-bijschrift">Bijschrift</label><input type="text" id="fo-bijschrift" name="bijschrift"></div>
+          <div class="veld"><label for="fo-jaar">Jaar</label><input type="text" id="fo-jaar" name="jaar"></div>
+        </div>
+        <button class="knop" type="submit">Foto uploaden</button>
+      </form>
+    </section>
+
+    <section class="kaart">
+      <div class="kaart-kop"><h2>GEDCOM</h2></div>
+      <p class="klein">GEDCOM 5.5.1 is het uitwisselformaat van vrijwel elke genealogie-app. Zo neem je je gegevens mee
+        van of naar MyHeritage, Aldfaer of Ancestry.</p>
+      <div class="veld"><label for="gedcom-bestand">GEDCOM-bestand importeren (.ged)</label><input type="file" id="gedcom-bestand" accept=".ged,text/plain"></div>
+      <div class="chips">
+        <button class="knop" id="importeer-gedcom">Importeren</button>
+        <a class="knop knop-zacht" href="/api/gedcom">Exporteren (.ged)</a>
+      </div>
+      <p class="klein" style="margin-top:10px">Importeren vult aan: bestaande personen met dezelfde naam worden overgeslagen, nieuwe worden toegevoegd.</p>
+    </section>
+
+    <section class="kaart">
+      <div class="kaart-kop"><h2>Instellingen</h2></div>
+      <form id="form-instellingen">
+        <div class="veld"><label for="i-app">Naam van de app</label><input type="text" id="i-app" name="app_naam"></div>
+        <div class="veld"><label for="i-familie">Familienaam op de startpagina</label><input type="text" id="i-familie" name="familie_naam" placeholder="Van Dalen"></div>
+        <div class="veld"><label for="i-onder">Ondertitel</label><input type="text" id="i-onder" name="ondertitel"></div>
+        <div class="veld"><label for="i-wachtwoord">Nieuw wachtwoord (laat leeg om te behouden)</label>
+          <input type="password" id="i-wachtwoord" name="nieuw_wachtwoord" minlength="8" autocomplete="new-password"></div>
+        <button class="knop" type="submit">Instellingen opslaan</button>
+      </form>
+    </section>
+  </div>`;
+  koppelBeheer(keuzes);
+}
+
+function koppelBeheer() {
+  const form = document.getElementById('form-persoon');
+  const titel = document.getElementById('persoon-titel');
+  const verwijder = document.getElementById('verwijder-persoon');
+
+  const vul = (p) => {
+    form.reset();
+    form.id.value = p ? p.id : '';
+    if (p) {
+      for (const veld of ['voornamen', 'roepnaam', 'tussenvoegsels', 'achternaam', 'geslacht', 'beroep',
+        'geboortedatum', 'geboorteplaats', 'sterfdatum', 'sterfplaats', 'bio']) {
+        if (form[veld]) form[veld].value = p[veld] || '';
+      }
+    }
+    titel.textContent = p ? `Bewerken: ${p.naam}` : 'Nieuwe persoon';
+    verwijder.hidden = !p;
+  };
+  document.getElementById('nieuw-persoon').addEventListener('click', () => vul(null));
+  document.getElementById('kies-persoon').addEventListener('change', async (e) => {
+    if (!e.target.value) return vul(null);
+    const d = await api('/api/personen/' + e.target.value);
+    vul(d.persoon);
+    form.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const gegevens = Object.fromEntries(new FormData(form).entries());
+    const id = gegevens.id;
+    delete gegevens.id;
+    try {
+      if (id) {
+        await api('/api/personen/' + id, { method: 'PATCH', body: JSON.stringify(gegevens) });
+        meld('Persoon bijgewerkt');
+      } else {
+        const d = await api('/api/personen', { method: 'POST', body: JSON.stringify(gegevens) });
+        meld('Persoon toegevoegd');
+        vul(d.persoon);
+        document.getElementById('kies-persoon').insertAdjacentHTML('beforeend',
+          `<option value="${d.persoon.id}">${esc(d.persoon.naam)}</option>`);
+      }
+      staat.overzicht = null;
+      staat.personenLijst = [];
+    } catch (err) { meld(err.message, 'fout'); }
+  });
+
+  verwijder.addEventListener('click', async () => {
+    const id = form.id.value;
+    if (!id) return;
+    if (!confirm('Deze persoon wordt verwijderd, samen met de relaties en gebeurtenissen. Doorgaan?')) return;
+    try {
+      await api('/api/personen/' + id, { method: 'DELETE' });
+      meld('Persoon verwijderd');
+      vul(null);
+      staat.overzicht = null;
+      location.hash = '#personen';
+    } catch (err) { meld(err.message, 'fout'); }
+  });
+
+  const relatie = document.getElementById('form-relatie');
+  document.getElementById('r-soort').addEventListener('change', (e) => {
+    const partner = e.target.value === 'partner';
+    document.getElementById('r-huwelijk-velden').hidden = !partner;
+    document.getElementById('r-rol-veld').hidden = partner;
+  });
+  relatie.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const g = Object.fromEntries(new FormData(relatie).entries());
+    if (!g.persoon_a || !g.persoon_b) return meld('Kies twee personen', 'fout');
+    try {
+      await api('/api/relaties', { method: 'POST', body: JSON.stringify(g) });
+      meld('Relatie opgeslagen');
+      relatie.reset();
+      staat.overzicht = null;
+    } catch (err) { meld(err.message, 'fout'); }
+  });
+
+  const gebeurtenis = document.getElementById('form-gebeurtenis');
+  gebeurtenis.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const g = Object.fromEntries(new FormData(gebeurtenis).entries());
+    if (!g.persoon_id) return meld('Kies een persoon', 'fout');
+    try {
+      await api('/api/gebeurtenissen', { method: 'POST', body: JSON.stringify(g) });
+      meld('Gebeurtenis opgeslagen');
+      gebeurtenis.reset();
+      staat.overzicht = null;
+    } catch (err) { meld(err.message, 'fout'); }
+  });
+
+  const bronForm = document.getElementById('form-bron');
+  bronForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/bronnen', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(bronForm).entries())) });
+      meld('Bron opgeslagen');
+      staat.overzicht = null;
+      toonBeheer();
+    } catch (err) { meld(err.message, 'fout'); }
+  });
+
+  const fotoForm = document.getElementById('form-foto');
+  fotoForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const bestand = document.getElementById('fo-bestand').files[0];
+    const persoonId = document.getElementById('fo-persoon').value;
+    if (!persoonId) return meld('Kies een persoon', 'fout');
+    if (!bestand) return meld('Kies een afbeelding', 'fout');
+    if (bestand.size > 8 * 1024 * 1024) return meld('Afbeelding is groter dan 8 MB', 'fout');
+    const data = await new Promise((los) => {
+      const lezer = new FileReader();
+      lezer.onload = () => los(lezer.result);
+      lezer.readAsDataURL(bestand);
+    });
+    try {
+      await api('/api/fotos', {
+        method: 'POST',
+        body: JSON.stringify({
+          persoon_id: persoonId, data,
+          bijschrift: document.getElementById('fo-bijschrift').value,
+          jaar: document.getElementById('fo-jaar').value,
+        }),
+      });
+      meld('Foto geüpload');
+      fotoForm.reset();
+    } catch (err) { meld(err.message, 'fout'); }
+  });
+
+  document.getElementById('importeer-gedcom').addEventListener('click', async () => {
+    const bestand = document.getElementById('gedcom-bestand').files[0];
+    if (!bestand) return meld('Kies een .ged-bestand', 'fout');
+    const tekst = await bestand.text();
+    try {
+      const d = await api('/api/gedcom', { method: 'POST', body: JSON.stringify({ gedcom: tekst }) });
+      meld(`${d.personen} personen toegevoegd, ${d.bijgewerkt} overgeslagen, ${d.relaties} relaties`);
+      staat.overzicht = null;
+      staat.personenLijst = [];
+    } catch (err) { meld(err.message, 'fout'); }
+  });
+
+  api('/api/instellingen').then((s) => {
+    document.getElementById('i-app').value = s.app_naam || '';
+    document.getElementById('i-familie').value = s.familie_naam || '';
+    document.getElementById('i-onder').value = s.ondertitel || '';
+  }).catch(() => {});
+
+  const instellingen = document.getElementById('form-instellingen');
+  instellingen.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/instellingen', { method: 'PATCH', body: JSON.stringify(Object.fromEntries(new FormData(instellingen).entries())) });
+      meld('Instellingen opgeslagen');
+      staat.overzicht = null;
+      document.getElementById('i-wachtwoord').value = '';
+    } catch (err) { meld(err.message, 'fout'); }
+  });
+}
+
+/* ================================================================ start */
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+tekenTabs();
+route();
+</script>
+</body>
+</html>

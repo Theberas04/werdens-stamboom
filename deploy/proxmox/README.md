@@ -1,0 +1,73 @@
+# Werdens Stamboom — LXC op Proxmox
+
+Eén commando op de Proxmox-host (als root):
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/Theberas04/werdens-stamboom/refs/heads/main/deploy/proxmox/install.sh)
+```
+
+Eerst kijken wat er opgehaald wordt, zonder iets aan te maken:
+
+```bash
+FETCH_ONLY=1 bash <(curl -fsSL https://raw.githubusercontent.com/Theberas04/werdens-stamboom/refs/heads/main/deploy/proxmox/install.sh)
+```
+
+Het script maakt een unprivileged Debian-container (1 core, 512 MB, 4 GB schijf), installeert
+Node 22, zet de app in `/opt/werdens-stamboom` als systemd-dienst `werdens-stamboom`, plaatst de
+demo-familie en print het adres en het wachtwoord.
+
+## Eigen keuzes meegeven
+
+```bash
+CTID=140 STATIC_IP=192.168.1.140/24 GATEWAY=192.168.1.1 CORES=2 MEMORY=1024 \
+  bash <(curl -fsSL https://raw.githubusercontent.com/Theberas04/werdens-stamboom/refs/heads/main/deploy/proxmox/install.sh)
+```
+
+| Variabele | Standaard | Betekenis |
+|---|---|---|
+| `CTID` | eerste vrije vanaf 100 | container-id |
+| `STATIC_IP` + `GATEWAY` | DHCP | vast adres in je LAN |
+| `BRIDGE` | `vmbr0` | netwerkbrug (het script noemt de beschikbare) |
+| `CORES` / `MEMORY` / `DISK` | 1 / 512 / 4 | resources |
+| `DEBIAN_MAJOR` | past bij je Proxmox | 12 of 13 |
+| `OPSLAG` / `SJABLOON_OPSLAG` | automatisch | opslagnaam voor schijf en sjabloon |
+| `DEMO` | `1` | `0` = meteen leeg beginnen |
+
+## Beheer
+
+```bash
+pct exec 140 -- systemctl status werdens-stamboom
+pct exec 140 -- journalctl -u werdens-stamboom -n 50
+pct exec 140 -- cat /etc/werdens-stamboom.env
+```
+
+Bijwerken (de container haalt zelf de nieuwste versie van GitHub):
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/Theberas04/werdens-stamboom/refs/heads/main/deploy/proxmox/update-from-github.sh) 140
+```
+
+De database staat in `/opt/werdens-stamboom/data/stamboom.db`, foto's in `data/media/`. Maak daar
+een back-up van vóór een grote wijziging:
+
+```bash
+pct exec 140 -- tar -czf /root/stamboom-backup.tar.gz -C /opt/werdens-stamboom data
+pct pull 140 /root/stamboom-backup.tar.gz ./stamboom-backup.tar.gz
+```
+
+## Wachtwoord kwijt
+
+```bash
+pct exec 140 -- sed -i 's/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=kies-iets-nieuws/' /etc/werdens-stamboom.env
+pct exec 140 -- bash -c 'sqlite3 /opt/werdens-stamboom/data/stamboom.db "DELETE FROM instellingen WHERE sleutel=\"admin_hash\""'
+pct exec 140 -- systemctl restart werdens-stamboom
+```
+
+Bij de eerstvolgende start neemt de app `ADMIN_PASSWORD` over. Zonder `sqlite3` in de container:
+verwijder `data/stamboom.db` niet — dat is je hele stamboom; installeer `sqlite3` met
+`pct exec 140 -- apt-get install -y sqlite3`.
+
+## Poort 80 en TLS
+
+De app luistert zelf op poort 80 (geen nginx). Achter https zet je een reverse proxy ervoor en
+zet je in `/etc/werdens-stamboom.env` `KOEKJE_BEVEILIGD=1`.
