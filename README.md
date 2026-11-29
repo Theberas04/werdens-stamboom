@@ -21,6 +21,15 @@ een interactieve stamboom — met GEDCOM-import en -export, zodat je nergens vas
   verhuizing, overlijden), gezin (ouders, partners, kinderen, broers en zussen) en foto's.
 - **Bronnen** — akten, registers, kranten en fotoalbums, met citaat en bewaarplaats; een gebeurtenis
   verwijst naar de bron waar hij vandaan komt.
+- **Foto's taggen** — klik een foto open en wijs aan wie erop staat; de namen komen als labels op de
+  foto en als "staat op deze foto's" op de persoonspagina.
+- **Drukwerk** — een kwartierstaat-poster (A3 of A4, liggend of staand) en een familieboek (A4, met
+  omslag, inhoudsopgave, per generatie de verhalen, de levensloop en de bronnen) als PDF, op de
+  server gemaakt zonder browser of externe bibliotheek.
+- **Accounts en rollen** — kijker (leest), bijdrager (voegt toe en wijzigt), beheerder (alles,
+  inclusief accounts, instellingen en GEDCOM-import). Ieder account heeft een eigen wachtwoord.
+- **Logboek** — wie logde in, wie wijzigde welke persoon, wie uploadde of verwijderde iets, en welke
+  PDF er werd gedrukt. Alleen de beheerder ziet het.
 - **Beheer** — personen toevoegen en wijzigen, relaties en gebeurtenissen vastleggen, foto's uploaden,
   bronnen beheren, GEDCOM in- en exporteren, app-naam en wachtwoord instellen.
 - **Eén bestand per laag, geen build** — één Node-proces met `node:sqlite`, de hele UI in
@@ -38,11 +47,51 @@ een interactieve stamboom — met GEDCOM-import en -export, zodat je nergens vas
 |---|---|
 | ![Nakomelingen](docs/img/nakomelingen-desktop.png) | ![Beheer](docs/img/beheer-desktop.png) |
 
+| Foto's taggen | Gebruikers en rollen |
+|---|---|
+| ![Foto's taggen](docs/img/fotos-taggen-desktop.png) | ![Gebruikers](docs/img/gebruikers-desktop.png) |
+
+| Logboek | Kwartierstaat-poster (A3) |
+|---|---|
+| ![Logboek](docs/img/logboek-desktop.png) | ![Kwartierstaat](docs/img/kwartierstaat-a3.png) |
+
+| Familieboek (PDF) | |
+|---|---|
+| ![Familieboek](docs/img/familieboek-pagina.png) | |
+
 | Mobiel: overzicht | Mobiel: persoon |
 |---|---|
 | ![Overzicht mobiel](docs/img/overzicht-mobiel.png) | ![Persoon mobiel](docs/img/persoon-mobiel.png) |
 
-Een rondleiding van 30 seconden: [`docs/video/werdens-stamboom-demo.mp4`](docs/video/werdens-stamboom-demo.mp4).
+Een rondleiding van een halve minuut: [`docs/video/werdens-stamboom-demo.mp4`](docs/video/werdens-stamboom-demo.mp4).
+
+## Accounts en rollen
+
+De eerste start maakt één account: `beheerder`, met het wachtwoord uit `ADMIN_PASSWORD` (of het
+wachtwoord in `data/admin-wachtwoord.txt`). Daarna maak je in **Beheer → Gebruikers** accounts voor de
+rest van de familie.
+
+| Rol | Mag |
+|---|---|
+| **Kijker** | alles lezen, foto's bekijken, drukwerk maken |
+| **Bijdrager** | dat, plus personen, relaties, gebeurtenissen, bronnen en foto's toevoegen en wijzigen |
+| **Beheerder** | dat, plus accounts, instellingen, GEDCOM-import en het logboek |
+
+Een rol wijzigen werkt meteen door in een lopende sessie; een account uitzetten trekt de sessie in.
+De laatste actieve beheerder kan niet worden uitgezet, gedegradeerd of verwijderd.
+
+## Drukwerk
+
+In **Beheer → Drukwerk** kies je een vertrekpunt en het aantal generaties:
+
+- **Kwartierstaat-poster** — Kekulé-genummerd, proband links en de voorouders naar rechts, op A3 of A4.
+  Lege sleuven blijven leeg, zodat je meteen ziet waar je onderzoek nog iets kan opleveren.
+- **Familieboek** — A4 staand: omslag, inhoudsopgave, per generatie een hoofdstuk met per persoon
+  het verhaal, de levensloop, het gezin en de bronnen, en een verantwoording achterin.
+
+De PDF's worden door `lib/pdf.js` geschreven (lettertypen, kaders, lijnen, JPEG/PNG-foto's) — geen
+hoofdloze browser, geen LaTeX, geen npm-pakket nodig. Wat de PDF niet kan (WebP, SVG) wordt overgeslagen
+en de camee met initialen komt daarvoor in de plaats.
 
 ## Installeren op Proxmox
 
@@ -106,7 +155,9 @@ scripts/maak-iconen.js maakt de PWA-iconen en de social card uit het merklogo
 deploy/installeer.sh   inrichting op een Debian-machine of in een bestaande LXC
 deploy/reset-wachtwoord.sh  beheerderswachtwoord opnieuw zetten (scrypt-afdruk in de database)
 deploy/proxmox/        one-liner, container-maker, provisioning en bijwerken
-test/app.test.js       23 tests: toegang, CRUD, relaties, stamboom, GEDCOM, upload, XSS-escape
+lib/pdf.js             kleine PDF-schrijver: tekst, kaders, lijnen, cirkels, JPEG/PNG (geen npm)
+lib/drukwerk.js        kwartierstaat-poster en familieboek op A4/A3, met paginering
+test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamboom, tags, PDF, XSS
 ```
 
 ### API (kort)
@@ -118,7 +169,14 @@ test/app.test.js       23 tests: toegang, CRUD, relaties, stamboom, GEDCOM, uplo
 | `GET /api/personen/:id` | persoon met ouders, partners, kinderen, gebeurtenissen, foto's, bronnen |
 | `GET /api/stamboom?persoon=&richting=voorouders\|nakomelingen&generaties=` | graaf voor de SVG |
 | `POST/PATCH/DELETE /api/personen`, `/api/relaties`, `/api/gebeurtenissen`, `/api/bronnen`, `/api/fotos` | beheer (sessie vereist) |
-| `GET/POST /api/gedcom` | exporteren en importeren (GEDCOM 5.5.1) |
+| `GET/POST /api/gedcom` | exporteren en importeren (GEDCOM 5.5.1, import alleen beheerder) |
+| `GET /api/fotos`, `GET /api/fotos/:id` | foto's met hun tags |
+| `POST/DELETE /api/fotos/:id/tags` | personen op een foto aanwijzen (`x`/`y` als 0..1) |
+| `GET /api/pdf/kwartierstaat?persoon=&generaties=&formaat=a3\|a4\|a5&stand=` | poster als PDF |
+| `GET /api/pdf/boek?persoon=&generaties=` | familieboek als PDF |
+| `GET/POST /api/gebruikers`, `PATCH/DELETE /api/gebruikers/:id` | accounts en rollen (beheerder) |
+| `GET /api/logboek?limit=&gebruiker=&actie=` | logboek (beheerder) |
+| `POST /api/mijn-wachtwoord` | eigen wachtwoord wijzigen |
 | `GET /media/:bestand` | foto's, alleen met sessie |
 
 ### Omgevingsvariabelen

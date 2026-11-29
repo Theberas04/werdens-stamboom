@@ -47,6 +47,9 @@ Bijwerken (de container haalt zelf de nieuwste versie van GitHub):
 bash <(curl -fsSL https://raw.githubusercontent.com/Theberas04/werdens-stamboom/refs/heads/main/deploy/proxmox/update-from-github.sh) 140
 ```
 
+Accounts en rollen beheer je in de app onder **Beheer → Gebruikers** (kijker, bijdrager, beheerder);
+het logboek staat er direct onder. De eerste keer inloggen gaat met het account `beheerder`.
+
 De database staat in `/opt/werdens-stamboom/data/stamboom.db`, foto's in `data/media/`. Maak daar
 een back-up van vóór een grote wijziging:
 
@@ -61,8 +64,9 @@ pct pull 140 /root/stamboom-backup.tar.gz ./stamboom-backup.tar.gz
 pct exec 140 -- bash /opt/werdens-stamboom/deploy/reset-wachtwoord.sh
 ```
 
-Het script zet een nieuwe scrypt-afdruk direct in de database, trekt bestaande sessies in en print
-het nieuwe wachtwoord. Zelf kiezen kan met `NIEUW=…`:
+Het script zet een nieuwe scrypt-afdruk voor het beheerdersaccount direct in de database, trekt
+alle sessies in en print het nieuwe wachtwoord. Andere accounts blijven werken; die zet je in de app
+terug via **Beheer → Gebruikers** (knop *Wachtwoord*). Zelf kiezen kan met `NIEUW=…`:
 
 ```bash
 pct exec 140 -- bash -c 'NIEUW=mijn-lange-wachtwoord bash /opt/werdens-stamboom/deploy/reset-wachtwoord.sh'

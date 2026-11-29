@@ -190,11 +190,53 @@ function portret(geslacht, initialen) {
 </svg>`;
 }
 
+/** Een brede gezinsfoto in sepia: vier figuren voor een huis, fictief. */
+function groepsfoto() {
+  const figuur = (x, schaal, kleur) => `
+    <g transform="translate(${x} 0) scale(${schaal})">
+      <circle cx="0" cy="300" r="26" fill="${kleur}"/>
+      <path d="M-38 420 C -34 350 -18 328 0 328 C 18 328 34 350 38 420 Z" fill="${kleur}"/>
+      <rect x="-30" y="330" width="60" height="90" fill="${kleur}"/>
+    </g>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" width="1000" height="600">
+<defs>
+  <linearGradient id="lucht" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#efe4cf"/><stop offset="70%" stop-color="#e3d3b6"/><stop offset="100%" stop-color="#d3bf9c"/>
+  </linearGradient>
+  <linearGradient id="vloer" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#c9b28b"/><stop offset="100%" stop-color="#a98f66"/>
+  </linearGradient>
+  <filter id="korrel"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" seed="4"/>
+    <feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="linear" slope="0.09"/></feComponentTransfer></filter>
+</defs>
+<rect width="1000" height="600" fill="url(#lucht)"/>
+<rect y="420" width="1000" height="180" fill="url(#vloer)"/>
+<g opacity="0.55">
+  <path d="M120 420 L120 250 L320 250 L320 420 Z" fill="#cbb897"/>
+  <path d="M100 252 L220 178 L340 252 Z" fill="#b8a17c"/>
+  <rect x="185" y="300" width="52" height="60" fill="#a8916d"/>
+  <rect x="250" y="292" width="46" height="46" fill="#e6d8bd"/>
+</g>
+<g opacity="0.5">
+  <path d="M700 420 L700 270 L880 270 L880 420 Z" fill="#c6b190"/>
+  <path d="M684 272 L790 205 L896 272 Z" fill="#b29a75"/>
+  <rect x="760" y="316" width="50" height="50" fill="#e6d8bd"/>
+</g>
+${figuur(200, 1.06, '#8f7a5c')}
+${figuur(400, 0.92, '#7a664b')}
+${figuur(610, 1.0, '#86724f')}
+${figuur(800, 0.84, '#6f5c43')}
+<rect width="1000" height="600" filter="url(#korrel)" opacity="0.5"/>
+<rect x="18" y="18" width="964" height="564" fill="none" stroke="#f6eedd" stroke-width="14" opacity="0.75"/>
+<rect x="18" y="18" width="964" height="564" fill="none" stroke="#b7a37f" stroke-width="2"/>
+</svg>`;
+}
+
 /* ---------------------------------------------------------------- vullen */
 
 const allesLeeg = process.argv.includes('--leeg');
 if (allesLeeg) {
-  for (const tabel of ['relaties', 'gebeurtenissen', 'fotos', 'bronnen', 'personen']) db.exec(`DELETE FROM ${tabel}`);
+  for (const tabel of ['foto_personen', 'relaties', 'gebeurtenissen', 'fotos', 'bronnen', 'personen', 'logboek']) db.exec(`DELETE FROM ${tabel}`);
 }
 const bestaand = db.prepare('SELECT COUNT(*) AS n FROM personen').get().n;
 if (bestaand > 0 && !allesLeeg) {
@@ -253,6 +295,39 @@ const fotos = db.prepare('INSERT INTO fotos (persoon_id, bestand, bijschrift, ja
 fotos.run(id('willem1'), 'demo-willem1.svg', 'Willem van Dalen en Johanna de Ruiter, studiofoto Zwolle', '1898', 0);
 fotos.run(id('hendrik3'), 'demo-hendrik3.svg', 'Hendrik van Dalen, molen Zandweerd', '1955', 0);
 fotos.run(id('willem4'), 'demo-willem4.svg', 'Willem van Dalen tijdens het archiefonderzoek', '1988', 0);
+
+// Een brede gezinsfoto waar meerdere personen op staan: zo zie je de tags meteen.
+const groepsbestand = 'demo-groepsfoto.svg';
+fs.writeFileSync(path.join(MEDIA, groepsbestand), groepsfoto());
+const groepsfotoRij = fotos.run(id('hendrik3'), groepsbestand, 'Familie Van Dalen voor het huis aan de Molenstraat', '1938', 1);
+const tagInvoegen = db.prepare('INSERT INTO foto_personen (foto_id, persoon_id, x, y) VALUES (?,?,?,?)');
+for (const [sleutel, x, y] of [['willem1', 0.2, 0.5], ['hendrik3', 0.41, 0.47], ['willem4', 0.8, 0.51]]) {
+  if (ids.has(sleutel)) tagInvoegen.run(Number(groepsfotoRij.lastInsertRowid), ids.get(sleutel), x, y);
+}
+
+/* ---------------------------------------------------------------- demo-accounts */
+
+// Twee extra accounts met een eigen rol, zodat de rollen meteen te proberen zijn.
+// Wachtwoord is hetzelfde als het beheerderswachtwoord van de demo.
+const demoWachtwoord = process.env.ADMIN_PASSWORD || 'demostamboom';
+const zout = crypto.randomBytes(16).toString('hex');
+const afdruk = `scrypt$${zout}$${crypto.scryptSync(demoWachtwoord, zout, 64).toString('hex')}`;
+const beheerder = db.prepare("SELECT naam FROM gebruikers WHERE rol = 'beheerder' ORDER BY id LIMIT 1").get();
+for (const [naam, rol] of [['archief', 'bijdrager'], ['familie', 'kijker']]) {
+  const heeft = db.prepare('SELECT id FROM gebruikers WHERE naam = ? COLLATE NOCASE').get(naam);
+  if (heeft) continue;
+  db.prepare('INSERT INTO gebruikers (naam, wachtwoord_hash, rol, aangemaakt) VALUES (?,?,?,?)')
+    .run(naam, afdruk, rol, nu);
+}
+
+// Een paar logregels die bij deze demo horen, zodat het logboek niet leeg is.
+const log = db.prepare('INSERT INTO logboek (tijd, gebruiker, rol, actie, doel, details, ip) VALUES (?,?,?,?,?,?,?)');
+log.run(nu, beheerder ? beheerder.naam : 'beheerder', 'beheerder', 'gedcom-import', 'van-dalen-2020.ged',
+  `${P.length} personen, 15 huwelijken`, '192.168.1.10');
+log.run(nu, 'archief', 'bijdrager', 'foto-toegevoegd', 'Willem van Dalen',
+  'gezinsfoto Molenstraat 1938', '192.168.1.24');
+log.run(nu, 'archief', 'bijdrager', 'persoon-getagd', 'Hendrik van Dalen', 'foto 4', '192.168.1.24');
+log.run(nu, 'familie', 'kijker', 'inloggen', 'familie', 'geslaagd', '192.168.1.31');
 
 const zet = db.prepare('INSERT INTO instellingen (sleutel, waarde) VALUES (?, ?) ON CONFLICT(sleutel) DO UPDATE SET waarde = excluded.waarde');
 zet.run('app_naam', 'Werdens Stamboom');

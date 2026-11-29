@@ -235,6 +235,24 @@ textarea{min-height:90px;resize:vertical}
   .veld-rij{grid-template-columns:1fr}
   .legenda{font-size:.66rem;gap:8px;padding:5px 8px}
 }
+.modal{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;padding:16px;
+  background:rgba(15,23,42,.55)}
+.modal[hidden]{display:none}
+.modal-vak{background:#fff;border-radius:18px;width:100%;max-width:min(900px,100%);max-height:92vh;overflow:auto;
+  padding:16px;box-shadow:0 30px 70px rgba(15,23,42,.35)}
+.foto-groot{position:relative;border-radius:12px;overflow:hidden;background:#0f172a;display:flex;justify-content:center}
+.foto-groot img{display:block;max-width:100%;max-height:58vh;object-fit:contain}
+.foto-groot.tagger{cursor:crosshair;outline:3px solid var(--accent);outline-offset:-3px}
+.tag-dot{position:absolute;transform:translate(-50%,-50%);background:rgba(46,163,242,.94);color:#fff;font-size:.6rem;
+  font-weight:650;padding:2px 7px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 8px rgba(15,23,42,.35);
+  pointer-events:none}
+.tag-lijst{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.tag-chip{display:inline-flex;align-items:center;gap:6px;background:var(--bg);border:1px solid var(--lijn);
+  border-radius:999px;padding:4px 10px;font-size:.76rem}
+.tag-chip button{border:0;background:none;color:#b4233d;cursor:pointer;font-size:.95rem;line-height:1;padding:0}
+.rol-chip{display:inline-flex;align-items:center;gap:6px;font-size:.72rem;font-weight:650;color:var(--diep);
+  background:#eaf4fd;border:1px solid #cfe6fa;border-radius:999px;padding:5px 10px}
+@media (max-width:680px){.modal{padding:8px}.modal-vak{padding:12px;border-radius:14px}.rol-chip{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -246,10 +264,12 @@ textarea{min-height:90px;resize:vertical}
   </a>
   <nav class="tabs" id="tabs" aria-label="Hoofdmenu"></nav>
   <div class="kop-rechts">
+    <span class="rol-chip" id="ik-chip" hidden></span>
     <button class="knop knop-zacht knop-klein" id="knop-uitloggen">Uitloggen</button>
   </div>
 </header>
 <main id="app"><p class="laad">Laden…</p></main>
+<div class="modal" id="modal" hidden></div>
 <div class="melding" id="melding" hidden></div>
 <script>
 'use strict';
@@ -264,6 +284,7 @@ const TABS = [
 ];
 
 const staat = {
+  ik: null,
   overzicht: null,
   personen: { q: '', geslacht: '', levend: '', sorteer: 'naam', totaal: 0, lijst: [] },
   boom: { id: null, richting: 'voorouders', generaties: 4 },
@@ -386,6 +407,12 @@ document.getElementById('knop-uitloggen').addEventListener('click', async () => 
   location.href = '/inloggen.html';
 });
 document.addEventListener('click', (e) => {
+  const foto = e.target.closest('[data-foto]');
+  if (foto) {
+    e.preventDefault();
+    openFoto(Number(foto.dataset.foto));
+    return;
+  }
   const knop = e.target.closest('[data-persoon]');
   if (knop) {
     e.preventDefault();
@@ -642,13 +669,24 @@ async function toonPersoon(id) {
       </section>
       <section class="kaart">
         <div class="kaart-kop"><h3>Foto’s</h3><span class="klein">${d.fotos.length}</span></div>
-        ${d.fotos.length ? `<div class="galerij">${d.fotos.map((f) => `<figure>
+        ${d.fotos.length ? `<div class="galerij">${d.fotos.map((f) => `<figure data-foto="${f.id}" role="button" tabindex="0"
+            aria-label="Foto openen${f.bijschrift ? ': ' + esc(f.bijschrift) : ''}">
             <img src="/media/${encodeURIComponent(f.bestand)}" alt="${esc(f.bijschrift || 'Foto')}" loading="lazy">
-            <figcaption>${esc(f.bijschrift || 'Zonder bijschrift')}${f.jaar ? ' · ' + esc(f.jaar) : ''}</figcaption>
+            <figcaption>${esc(f.bijschrift || 'Zonder bijschrift')}${f.jaar ? ' · ' + esc(f.jaar) : ''}
+              ${f.tags && f.tags.length ? `<span class="klein"> · ${f.tags.length} getagd</span>` : ''}</figcaption>
           </figure>`).join('')}</div>` : '<p class="klein">Nog geen foto’s.</p>'}
       </section>
     </div>
   </div>
+
+  ${(d.getagd_op && d.getagd_op.length) ? `<section class="kaart" style="margin-top:16px">
+    <div class="kaart-kop"><h2>Staat op deze foto’s</h2><span class="klein">${d.getagd_op.length}</span></div>
+    <div class="galerij">${d.getagd_op.map((f) => `<figure data-foto="${f.id}" role="button" tabindex="0"
+        aria-label="Foto openen waar ${esc(p.naam)} op staat">
+        <img src="/media/${encodeURIComponent(f.bestand)}" alt="${esc(f.bijschrift || 'Foto')}" loading="lazy">
+        <figcaption>${esc(f.bijschrift || 'Zonder bijschrift')}${f.eigenaar ? ` · album van ${esc(f.eigenaar)}` : ''}</figcaption>
+      </figure>`).join('')}</div>
+  </section>` : ''}
 
   ${d.bronnen.length ? `<section class="kaart" style="margin-top:16px">
     <div class="kaart-kop"><h2>Bronnen bij deze persoon</h2></div>
@@ -945,15 +983,130 @@ async function toonBronnen() {
 
 /* ================================================================ beheer */
 
+const ACTIE_LABELS = {
+  inloggen: 'Ingelogd', 'inloggen-mislukt': 'Inlogpoging mislukt', uitloggen: 'Uitgelogd',
+  'persoon-toegevoegd': 'Persoon toegevoegd', 'persoon-gewijzigd': 'Persoon gewijzigd',
+  'persoon-verwijderd': 'Persoon verwijderd', 'relatie-toegevoegd': 'Relatie toegevoegd',
+  'relatie-verwijderd': 'Relatie verwijderd', 'gebeurtenis-toegevoegd': 'Gebeurtenis toegevoegd',
+  'gebeurtenis-verwijderd': 'Gebeurtenis verwijderd', 'bron-toegevoegd': 'Bron toegevoegd',
+  'bron-verwijderd': 'Bron verwijderd', 'foto-toegevoegd': 'Foto toegevoegd',
+  'foto-verwijderd': 'Foto verwijderd', 'persoon-getagd': 'Persoon getagd',
+  'tag-verwijderd': 'Tag verwijderd', 'gedcom-import': 'GEDCOM geïmporteerd',
+  'gedcom-export': 'GEDCOM geëxporteerd', 'instellingen-gewijzigd': 'Instellingen gewijzigd',
+  'wachtwoord-gewijzigd': 'Wachtwoord gewijzigd', 'gebruiker-toegevoegd': 'Account toegevoegd',
+  'gebruiker-gewijzigd': 'Account gewijzigd', 'gebruiker-verwijderd': 'Account verwijderd',
+  'pdf-kwartierstaat': 'Kwartierstaat gedrukt', 'pdf-boek': 'Familieboek gedrukt',
+  'partnerschap-toegevoegd': 'Partnerschap toegevoegd',
+};
+const rolKort = { beheerder: 'Beheerder', bijdrager: 'Bijdrager', kijker: 'Kijker' };
+
+function persoonOpties(kies) {
+  return staat.personenLijst.map((p) =>
+    `<option value="${p.id}" ${Number(kies) === p.id ? 'selected' : ''}>${esc(p.naam)}${leven(p) ? ' (' + esc(leven(p)) + ')' : ''}</option>`).join('');
+}
+
+function drukwerkHtml() {
+  const midden = (staat.overzicht && staat.overzicht.midden) || (staat.personenLijst[0] && staat.personenLijst[0].id) || '';
+  return `
+    <section class="kaart" id="paneel-drukwerk">
+      <div class="kaart-kop"><h2>Drukwerk</h2><span class="klein">PDF</span></div>
+      <p class="klein">Een kwartierstaat-poster voor de muur of een familieboek om weg te geven. De server maakt de PDF;
+        je kunt hem daarna printen of doorsturen.</p>
+      <div class="veld"><label for="dr-persoon">Vertrekpunt</label>
+        <select id="dr-persoon"><option value="">— kies —</option>${persoonOpties(midden)}</select></div>
+      <div class="veld-rij">
+        <div class="veld"><label for="dr-gen">Generaties</label>
+          <select id="dr-gen">${[2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <div class="veld"><label for="dr-formaat">Posterformaat</label>
+          <select id="dr-formaat">
+            <option value="a3-liggend" selected>A3 liggend</option>
+            <option value="a3-staand">A3 staand</option>
+            <option value="a4-liggend">A4 liggend</option>
+            <option value="a4-staand">A4 staand</option>
+          </select></div>
+      </div>
+      <div class="chips">
+        <button class="knop" id="dr-poster" type="button">Kwartierstaat-poster</button>
+        <button class="knop knop-zacht" id="dr-boek" type="button">Familieboek</button>
+      </div>
+      <p class="klein" style="margin-top:10px">Het familieboek is altijd A4 staand, met een omslag, een inhoudsopgave
+        en per generatie de personen met hun verhaal, levensloop en bronnen.</p>
+    </section>`;
+}
+
+function wachtwoordHtml() {
+  return `
+    <section class="kaart" id="paneel-mijn-wachtwoord">
+      <div class="kaart-kop"><h2>Mijn wachtwoord</h2></div>
+      <form id="form-mijn-wachtwoord">
+        <div class="veld"><label for="mw-oud">Huidig wachtwoord</label>
+          <input type="password" id="mw-oud" name="oud" autocomplete="current-password" required></div>
+        <div class="veld"><label for="mw-nieuw">Nieuw wachtwoord (min. 8 tekens)</label>
+          <input type="password" id="mw-nieuw" name="nieuw" minlength="8" autocomplete="new-password" required></div>
+        <button class="knop" type="submit">Wachtwoord wijzigen</button>
+      </form>
+    </section>`;
+}
+
+function gebruikersHtml() {
+  return `
+    <section class="kaart" id="paneel-gebruikers">
+      <div class="kaart-kop"><h2>Gebruikers</h2><span class="klein">rollen</span></div>
+      <div class="lijst" id="gebruikers-lijst" style="display:block"><p class="klein">Laden…</p></div>
+      <form id="form-gebruiker" style="margin-top:14px" autocomplete="off">
+        <div class="veld-rij">
+          <div class="veld"><label for="gu-naam">Naam</label><input type="text" id="gu-naam" name="naam" minlength="2" required></div>
+          <div class="veld"><label for="gu-rol">Rol</label>
+            <select id="gu-rol" name="rol">
+              <option value="kijker">Kijker — mag lezen</option>
+              <option value="bijdrager" selected>Bijdrager — mag toevoegen en wijzigen</option>
+              <option value="beheerder">Beheerder — alles</option>
+            </select></div>
+        </div>
+        <div class="veld"><label for="gu-wachtwoord">Wachtwoord (min. 8 tekens)</label>
+          <input type="password" id="gu-wachtwoord" name="wachtwoord" minlength="8" required autocomplete="new-password"></div>
+        <button class="knop" type="submit">Account toevoegen</button>
+      </form>
+      <p class="klein" style="margin-top:10px">Een kijker ziet alles maar wijzigt niets. Een bijdrager voegt personen,
+        foto's en bronnen toe. Een beheerder regelt daarnaast accounts, instellingen en GEDCOM-import.</p>
+    </section>`;
+}
+
+function logboekHtml() {
+  return `
+    <section class="kaart" id="paneel-logboek" style="grid-column:1/-1">
+      <div class="kaart-kop"><h2>Logboek</h2>
+        <button class="knop knop-stil knop-klein" id="log-vernieuw" type="button">Vernieuwen</button></div>
+      <div class="lijst" id="log-lijst" style="display:block"><p class="klein">Laden…</p></div>
+    </section>`;
+}
+
+
+
 async function toonBeheer() {
   const d = await api('/api/personen?limit=500&sorteer=naam');
   staat.personenLijst = d.personen;
   const keuzes = (kies) => d.personen.map((p) =>
     `<option value="${p.id}" ${Number(kies) === p.id ? 'selected' : ''}>${esc(p.naam)}${leven(p) ? ' (' + esc(leven(p)) + ')' : ''}</option>`).join('');
   const bronnen = (await api('/api/bronnen')).bronnen;
+  const ik = staat.ik || {};
+  if (!ik.mag_wijzigen) {
+    app.innerHTML = `
+  <div class="kop-rij"><div><h1>Beheer</h1><p>Je account mag alles lezen, maar niets wijzigen.</p></div></div>
+  <section class="kaart" style="margin-bottom:16px;border-color:#cbe4fb;background:linear-gradient(135deg,#fff,#f4faff)">
+    <h2 style="margin-top:0">Alleen lezen</h2>
+    <p class="klein" style="max-width:70ch">Je bent ingelogd als <strong>${esc(ik.gebruiker || '')}</strong> met de rol
+      <strong>${esc(rolKort[ik.rol] || 'kijker')}</strong>. Vraag een beheerder om je rol te wijzigen als je wilt
+      toevoegen. Drukwerk maken kan wel.</p>
+  </section>
+  <div class="beheer-grid">${drukwerkHtml()}${wachtwoordHtml()}</div>`;
+    koppelDrukwerk();
+    koppelMijnWachtwoord();
+    return;
+  }
   app.innerHTML = `
-  <div class="kop-rij"><div><h1>Beheer</h1><p>Alles wat toevoegt of verandert zit hier achter je beheerdersaccount.</p></div></div>
-  <div class="beheer-grid">
+  <div class="kop-rij"><div><h1>Beheer</h1><p>Voeg personen, relaties, bronnen en foto's toe. Alles wat wijzigt staat in het logboek.</p></div></div>
+  <div class="beheer-grid">${drukwerkHtml()}
 
     <section class="kaart" id="paneel-persoon">
       <div class="kaart-kop"><h2 id="persoon-titel">Nieuwe persoon</h2>
@@ -1073,6 +1226,9 @@ async function toonBeheer() {
       <p class="klein" style="margin-top:10px">Importeren vult aan: bestaande personen met dezelfde naam worden overgeslagen, nieuwe worden toegevoegd.</p>
     </section>
 
+    ${ik.mag_beheren ? gebruikersHtml() + logboekHtml() : ''}
+    ${wachtwoordHtml()}
+
     <section class="kaart">
       <div class="kaart-kop"><h2>Instellingen</h2></div>
       <form id="form-instellingen">
@@ -1086,6 +1242,13 @@ async function toonBeheer() {
     </section>
   </div>`;
   koppelBeheer(keuzes);
+  koppelDrukwerk();
+  koppelMijnWachtwoord();
+  if (ik.mag_beheren) {
+    koppelGebruikers();
+    laadLogboek();
+    document.getElementById('log-vernieuw').addEventListener('click', laadLogboek);
+  }
 }
 
 function koppelBeheer() {
@@ -1246,13 +1409,259 @@ function koppelBeheer() {
   });
 }
 
+/* ================================================================ foto's */
+
+const modalEl = document.getElementById('modal');
+
+function sluitModal() {
+  modalEl.hidden = true;
+  modalEl.innerHTML = '';
+}
+
+async function openFoto(fotoId) {
+  let f;
+  try {
+    f = await api('/api/fotos/' + fotoId);
+  } catch (e) {
+    meld(e.message, 'fout');
+    return;
+  }
+  if (!staat.personenLijst.length) {
+    try { staat.personenLijst = (await api('/api/personen?limit=400&sorteer=naam')).personen; } catch { staat.personenLijst = []; }
+  }
+  const mag = Boolean(staat.ik && staat.ik.mag_wijzigen);
+  modalEl.hidden = false;
+  modalEl.innerHTML = `
+  <div class="modal-vak" role="dialog" aria-modal="true" aria-label="Foto">
+    <div class="kaart-kop" style="margin-bottom:10px">
+      <div>
+        <h2 style="font-size:1.05rem;margin:0">${esc(f.bijschrift || 'Zonder bijschrift')}</h2>
+        <div class="klein">${esc([f.jaar, f.eigenaar ? `album van ${f.eigenaar}` : ''].filter(Boolean).join(' · '))}</div>
+      </div>
+      <button class="knop knop-stil knop-klein" id="modal-dicht">Sluiten</button>
+    </div>
+    <div class="foto-groot" id="foto-groot">
+      <img id="foto-beeld" src="/media/${encodeURIComponent(f.bestand)}" alt="${esc(f.bijschrift || 'Foto')}">
+      ${(f.tags || []).map((t) => `<span class="tag-dot" style="left:${(t.x * 100).toFixed(1)}%;top:${(t.y * 100).toFixed(1)}%">${esc(t.korte_naam || t.naam)}</span>`).join('')}
+    </div>
+    <div class="tag-lijst">
+      ${(f.tags || []).length ? f.tags.map((t) => `<span class="tag-chip">${esc(t.naam)}${mag
+        ? `<button data-tag-weg="${t.id}" aria-label="Tag van ${esc(t.naam)} verwijderen">×</button>` : ''}</span>`).join('')
+        : '<span class="klein">Nog niemand getagd op deze foto.</span>'}
+    </div>
+    ${mag ? `<div style="margin-top:14px;border-top:1px solid var(--lijn);padding-top:12px">
+      <div class="veld"><label for="tag-persoon">Wie staat er op deze foto?</label>
+        <select id="tag-persoon"><option value="">— kies een persoon —</option>
+          ${staat.personenLijst.map((p) => `<option value="${p.id}">${esc(p.naam)}${leven(p) ? ' (' + esc(leven(p)) + ')' : ''}</option>`).join('')}
+        </select></div>
+      <div class="chips">
+        <button class="knop knop-klein" id="tag-start">Persoon aanwijzen</button>
+        <button class="knop knop-zacht knop-klein" id="tag-midden">Zonder aanwijzen (midden)</button>
+      </div>
+      <p class="klein" style="margin-top:8px">Kies een persoon en klik daarna op de foto — de tag komt op die plek te staan.</p>
+    </div>` : ''}
+  </div>`;
+
+  document.getElementById('modal-dicht').addEventListener('click', sluitModal);
+  const beeld = document.getElementById('foto-beeld');
+  const vak = document.getElementById('foto-groot');
+
+  const bewaar = async (x, y) => {
+    const keuze = document.getElementById('tag-persoon');
+    const pid = Number(keuze.value);
+    if (!pid) { meld('Kies eerst een persoon', 'fout'); keuze.focus(); return; }
+    try {
+      await api(`/api/fotos/${fotoId}/tags`, { method: 'POST', body: JSON.stringify({ persoon_id: pid, x, y }) });
+      meld('Persoon getagd');
+      openFoto(fotoId);
+    } catch (e) { meld(e.message, 'fout'); }
+  };
+
+  document.getElementById('tag-start').addEventListener('click', () => {
+    const pid = document.getElementById('tag-persoon').value;
+    if (!pid) { meld('Kies eerst een persoon', 'fout'); return; }
+    vak.classList.add('tagger');
+    meld('Klik op de foto bij de persoon');
+  });
+  document.getElementById('tag-midden').addEventListener('click', () => bewaar(0.5, 0.5));
+  vak.addEventListener('click', (e) => {
+    if (!vak.classList.contains('tagger')) return;
+    const r = beeld.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    bewaar(Number(x.toFixed(3)), Number(y.toFixed(3)));
+  });
+
+  modalEl.querySelectorAll('[data-tag-weg]').forEach((knop) => {
+    knop.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      try {
+        await api(`/api/fotos/${fotoId}/tags/${knop.dataset.tagWeg}`, { method: 'DELETE' });
+        meld('Tag verwijderd');
+        openFoto(fotoId);
+      } catch (e) { meld(e.message, 'fout'); }
+    });
+  });
+}
+
+modalEl.addEventListener('click', (e) => { if (e.target === modalEl) sluitModal(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modalEl.hidden) sluitModal(); });
+document.addEventListener('keydown', (e) => {
+  const figuur = e.target.closest && e.target.closest('[data-foto]');
+  if (figuur && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    openFoto(Number(figuur.dataset.foto));
+  }
+});
+
+/* ================================================================ drukwerk, accounts, logboek */
+
+function koppelDrukwerk() {
+  const persoon = document.getElementById('dr-persoon');
+  if (!persoon) return;
+  const generaties = () => document.getElementById('dr-gen').value;
+  document.getElementById('dr-poster').addEventListener('click', () => {
+    if (!persoon.value) { meld('Kies eerst een persoon', 'fout'); return; }
+    const [formaat, stand] = document.getElementById('dr-formaat').value.split('-');
+    meld('De poster wordt gemaakt…');
+    location.href = `/api/pdf/kwartierstaat?persoon=${persoon.value}&generaties=${generaties()}&formaat=${formaat}&stand=${stand}`;
+  });
+  document.getElementById('dr-boek').addEventListener('click', () => {
+    if (!persoon.value) { meld('Kies eerst een persoon', 'fout'); return; }
+    meld('Het boek wordt gemaakt…');
+    location.href = `/api/pdf/boek?persoon=${persoon.value}&generaties=${generaties()}`;
+  });
+}
+
+function koppelMijnWachtwoord() {
+  const form = document.getElementById('form-mijn-wachtwoord');
+  if (!form) return;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/mijn-wachtwoord', {
+        method: 'POST',
+        body: JSON.stringify({ oud: form.oud.value, nieuw: form.nieuw.value }),
+      });
+      form.reset();
+      meld('Wachtwoord gewijzigd');
+    } catch (err) { meld(err.message, 'fout'); }
+  });
+}
+
+async function laadGebruikers() {
+  const vak = document.getElementById('gebruikers-lijst');
+  if (!vak) return;
+  let d;
+  try { d = await api('/api/gebruikers'); } catch (e) { vak.innerHTML = `<p class="klein">${esc(e.message)}</p>`; return; }
+  vak.innerHTML = d.gebruikers.map((u) => `
+    <div style="padding:9px 0;border-bottom:1px solid var(--lijn)" data-account="${u.id}">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <strong style="font-size:.9rem">${esc(u.naam)}</strong>
+        <span class="klein">${esc(rolKort[u.rol] || u.rol)}${u.actief ? '' : ' · uitgezet'}</span>
+        <span class="klein" style="margin-left:auto">${u.laatste_login ? 'laatst ' + new Date(u.laatste_login).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) : 'nog nooit ingelogd'}</span>
+      </div>
+      <div class="chips" style="margin-top:6px">
+        <select data-rol="${u.id}" style="font-size:.76rem;padding:4px 8px;border-radius:8px;border:1px solid var(--lijn);background:#fff">
+          ${['kijker', 'bijdrager', 'beheerder'].map((r) => `<option value="${r}" ${u.rol === r ? 'selected' : ''}>${rolKort[r]}</option>`).join('')}
+        </select>
+        <button class="knop knop-stil knop-klein" data-wachtwoord="${u.id}" type="button">Wachtwoord</button>
+        <button class="knop knop-stil knop-klein" data-actief="${u.id}" data-nu="${u.actief}" type="button">${u.actief ? 'Uitzetten' : 'Aanzetten'}</button>
+        <button class="knop knop-gevaar knop-klein" data-verwijder="${u.id}" type="button">Verwijderen</button>
+      </div>
+    </div>`).join('');
+
+  vak.querySelectorAll('[data-rol]').forEach((sel) => {
+    sel.addEventListener('change', async () => {
+      try {
+        await api('/api/gebruikers/' + sel.dataset.rol, { method: 'PATCH', body: JSON.stringify({ rol: sel.value }) });
+        meld('Rol gewijzigd');
+        laadGebruikers();
+      } catch (e) { meld(e.message, 'fout'); laadGebruikers(); }
+    });
+  });
+  vak.querySelectorAll('[data-actief]').forEach((knop) => {
+    knop.addEventListener('click', async () => {
+      try {
+        await api('/api/gebruikers/' + knop.dataset.actief, { method: 'PATCH', body: JSON.stringify({ actief: knop.dataset.nu !== '1' }) });
+        meld('Account bijgewerkt');
+        laadGebruikers();
+      } catch (e) { meld(e.message, 'fout'); }
+    });
+  });
+  vak.querySelectorAll('[data-wachtwoord]').forEach((knop) => {
+    knop.addEventListener('click', async () => {
+      const nieuw = window.prompt('Nieuw wachtwoord (minstens 8 tekens):');
+      if (!nieuw) return;
+      try {
+        await api('/api/gebruikers/' + knop.dataset.wachtwoord, { method: 'PATCH', body: JSON.stringify({ wachtwoord: nieuw }) });
+        meld('Wachtwoord gezet');
+      } catch (e) { meld(e.message, 'fout'); }
+    });
+  });
+  vak.querySelectorAll('[data-verwijder]').forEach((knop) => {
+    knop.addEventListener('click', async () => {
+      if (!window.confirm('Dit account verwijderen?')) return;
+      try {
+        await api('/api/gebruikers/' + knop.dataset.verwijder, { method: 'DELETE' });
+        meld('Account verwijderd');
+        laadGebruikers();
+      } catch (e) { meld(e.message, 'fout'); }
+    });
+  });
+}
+
+function koppelGebruikers() {
+  laadGebruikers();
+  const form = document.getElementById('form-gebruiker');
+  if (!form) return;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/gebruikers', {
+        method: 'POST',
+        body: JSON.stringify({ naam: form.naam.value, rol: form.rol.value, wachtwoord: form.wachtwoord.value }),
+      });
+      meld('Account toegevoegd');
+      form.reset();
+      laadGebruikers();
+    } catch (err) { meld(err.message, 'fout'); }
+  });
+}
+
+async function laadLogboek() {
+  const vak = document.getElementById('log-lijst');
+  if (!vak) return;
+  let d;
+  try { d = await api('/api/logboek?limit=150'); } catch (e) { vak.innerHTML = `<p class="klein">${esc(e.message)}</p>`; return; }
+  if (!d.regels.length) { vak.innerHTML = '<p class="klein">Nog geen activiteit.</p>'; return; }
+  vak.innerHTML = d.regels.map((r) => `
+    <div style="display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--lijn);align-items:baseline">
+      <span class="klein" style="min-width:112px;font-variant-numeric:tabular-nums">${new Date(r.tijd).toLocaleString('nl-NL', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+      <span style="font-size:.82rem;flex:1"><strong>${esc(r.gebruiker)}</strong>
+        <span class="klein">${esc(rolKort[r.rol] || '')}</span> — ${esc(ACTIE_LABELS[r.actie] || r.actie)}
+        ${r.doel ? `<span class="klein"> · ${esc(r.doel)}</span>` : ''}
+        ${r.details ? `<span class="klein"> · ${esc(r.details)}</span>` : ''}</span>
+    </div>`).join('');
+}
+
 /* ================================================================ start */
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
-tekenTabs();
-route();
+(async () => {
+  try {
+    staat.ik = await api('/api/ik');
+    const chip = document.getElementById('ik-chip');
+    if (staat.ik && staat.ik.ingelogd) {
+      chip.textContent = `${staat.ik.gebruiker} · ${rolKort[staat.ik.rol] || staat.ik.rol}`;
+      chip.hidden = false;
+    }
+  } catch { /* de route hieronder stuurt naar inloggen */ }
+  route();
+})();
 </script>
 </body>
 </html>

@@ -22,8 +22,18 @@ const db = new DatabaseSync(dbPad);
 const zout = crypto.randomBytes(16).toString('hex');
 const afdruk = 'scrypt$' + zout + '$' + crypto.scryptSync(wachtwoord, zout, 64).toString('hex');
 db.prepare("INSERT INTO instellingen (sleutel, waarde) VALUES ('admin_hash', ?) ON CONFLICT(sleutel) DO UPDATE SET waarde = excluded.waarde").run(afdruk);
+// Sinds de accounts bestaat de beheerder ook als gebruiker; beide plekken bijwerken.
+const beheerder = db.prepare("SELECT id FROM gebruikers WHERE rol = 'beheerder' ORDER BY id LIMIT 1").get();
+if (beheerder) {
+  db.prepare('UPDATE gebruikers SET wachtwoord_hash = ?, actief = 1 WHERE id = ?').run(afdruk, beheerder.id);
+  console.log(`Wachtwoord gezet voor het beheerdersaccount (id ${beheerder.id}).`);
+} else {
+  db.prepare("INSERT INTO gebruikers (naam, wachtwoord_hash, rol, aangemaakt) VALUES ('beheerder', ?, 'beheerder', ?)")
+    .run(afdruk, new Date().toISOString());
+  console.log('Beheerdersaccount aangemaakt.');
+}
 db.exec('DELETE FROM sessies');
-console.log('Wachtwoord gezet; bestaande sessies zijn ingetrokken.');
+console.log('Bestaande sessies zijn ingetrokken.');
 NODE
 
 if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "$DIENST" 2>/dev/null; then

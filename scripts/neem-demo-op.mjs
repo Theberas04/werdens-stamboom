@@ -129,6 +129,33 @@ async function main() {
     await b.eval_('window.scrollTo(0, 0)');
     await wacht(600);
 
+    // foto's taggen: de gezinsfoto openen en de tags laten zien
+    const groep = await b.eval_(`(async () => {
+      const d = await (await fetch('/api/fotos')).json();
+      const f = d.fotos.find((x) => x.tags && x.tags.length);
+      return f ? { foto: f.id, persoon: f.persoon_id } : null;
+    })()`);
+    if (groep) {
+      await b.eval_(`location.hash = '#persoon/${groep.persoon}'`);
+      await wacht(2000);
+      await b.eval_('window.scrollTo(0, 0)');
+      await wacht(400);
+      await tik(b, `[data-foto="${groep.foto}"]`, 2600);
+      await wacht(600);
+      await tik(b, '#modal-dicht', 900);
+    }
+
+    // beheer: drukwerk, gebruikers, logboek
+    await tik(b, '.tab[data-tab="beheer"]', 2400);
+    await b.eval_('document.getElementById("paneel-drukwerk").scrollIntoView({block:"start"})');
+    await wacht(2200);
+    await b.eval_('document.getElementById("paneel-gebruikers").scrollIntoView({block:"start"})');
+    await wacht(2400);
+    await b.eval_('document.getElementById("paneel-logboek").scrollIntoView({block:"start"})');
+    await wacht(2400);
+    await b.eval_('window.scrollTo(0, 0)');
+    await wacht(700);
+
     // stamboom
     await tik(b, '.tab[data-tab="stamboom"]', 2600);
     await tik(b, '#zoom-in', 900);

@@ -134,6 +134,41 @@ fs.mkdirSync(UIT, { recursive: true });
     await wacht(1100);
     await schiet('beheer-desktop.png');
 
+    // gebruikers en rollen
+    await wachtOp('#gebruikers-lijst [data-account]');
+    await b.eval_('document.getElementById("paneel-gebruikers").scrollIntoView({block:"start"}); 1');
+    await wacht(700);
+    await schiet('gebruikers-desktop.png');
+
+    // logboek
+    await wachtOp('#log-lijst [data-account], #log-lijst strong');
+    await b.eval_('document.getElementById("paneel-logboek").scrollIntoView({block:"start"}); 1');
+    await wacht(700);
+    await schiet('logboek-desktop.png');
+
+    // foto's taggen: de brede gezinsfoto openen
+    const groep = await b.eval_(`(async () => {
+      const d = await (await fetch('/api/fotos')).json();
+      const f = d.fotos.find((x) => x.tags && x.tags.length);
+      return f ? { foto: f.id, persoon: f.persoon_id } : null;
+    })()`);
+    if (groep) {
+      await b.eval_(`location.hash = '#persoon/${groep.persoon}'`);
+      await wachtOp('.persoon-naam');
+      await wacht(900);
+      await b.eval_(`(() => {
+        const f = document.querySelector('[data-foto="${groep.foto}"]');
+        if (f) f.scrollIntoView({ block: 'center' });
+        return !!f;
+      })()`);
+      await wacht(500);
+      await b.eval_(`document.querySelector('[data-foto="${groep.foto}"]').click(); 1`);
+      await wacht(1400);
+      await schiet('fotos-taggen-desktop.png');
+      await b.eval_('document.getElementById("modal-dicht").click(); 1');
+      await wacht(400);
+    }
+
     // mobiel
     await b.instellen(390, 844, 2, true);
     await b.eval_('location.hash = "#overzicht"');

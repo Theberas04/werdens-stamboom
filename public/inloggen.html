@@ -41,7 +41,9 @@ button:disabled{opacity:.6;cursor:default}
     <h1>Inloggen</h1>
     <p class="uitleg">De stamboom staat achter een eigen account: alleen wie het wachtwoord heeft, ziet de familiegegevens.</p>
     <form id="inlogform" autocomplete="on">
-      <label for="wachtwoord">Wachtwoord</label>
+      <label for="naam">Naam</label>
+      <input type="text" id="naam" name="naam" autocomplete="username" placeholder="beheerder" autocapitalize="none">
+      <label for="wachtwoord" style="margin-top:12px">Wachtwoord</label>
       <input type="password" id="wachtwoord" name="wachtwoord" autocomplete="current-password" autofocus required>
       <button type="submit" id="knop">Inloggen</button>
     </form>
@@ -69,7 +71,10 @@ form.addEventListener('submit', async (e) => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       credentials: 'same-origin',
-      body: JSON.stringify({ wachtwoord: document.getElementById('wachtwoord').value }),
+      body: JSON.stringify({
+        naam: document.getElementById('naam').value.trim(),
+        wachtwoord: document.getElementById('wachtwoord').value,
+      }),
     });
     if (antwoord.ok) { location.href = '/'; return; }
     const d = await antwoord.json().catch(() => ({}));

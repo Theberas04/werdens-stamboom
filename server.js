@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const drukwerk = require('./lib/drukwerk');
 
 const MAP = __dirname;
 const DATA = process.env.DATA_DIR || path.join(MAP, 'data');
@@ -83,17 +84,50 @@ CREATE TABLE IF NOT EXISTS fotos (
 CREATE TABLE IF NOT EXISTS sessies (
   token TEXT PRIMARY KEY,
   gebruiker TEXT NOT NULL DEFAULT 'beheerder',
+  gebruiker_id INTEGER,
   verloopt INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS instellingen (
   sleutel TEXT PRIMARY KEY,
   waarde TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS gebruikers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  naam TEXT NOT NULL,
+  wachtwoord_hash TEXT NOT NULL,
+  rol TEXT NOT NULL DEFAULT 'kijker',        -- beheerder | bijdrager | kijker
+  aangemaakt TEXT NOT NULL DEFAULT '',
+  laatste_login TEXT NOT NULL DEFAULT '',
+  actief INTEGER NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_gebruiker_naam ON gebruikers(naam COLLATE NOCASE);
+CREATE TABLE IF NOT EXISTS logboek (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tijd TEXT NOT NULL DEFAULT '',
+  gebruiker TEXT NOT NULL DEFAULT '',
+  rol TEXT NOT NULL DEFAULT '',
+  actie TEXT NOT NULL DEFAULT '',
+  doel TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_log_tijd ON logboek(tijd);
+CREATE TABLE IF NOT EXISTS foto_personen (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  foto_id INTEGER NOT NULL,
+  persoon_id INTEGER NOT NULL,
+  x REAL NOT NULL DEFAULT 0.5,
+  y REAL NOT NULL DEFAULT 0.5,
+  UNIQUE(foto_id, persoon_id)
+);
 CREATE INDEX IF NOT EXISTS ix_rel_a ON relaties(persoon_a, soort);
 CREATE INDEX IF NOT EXISTS ix_rel_b ON relaties(persoon_b, soort);
 CREATE INDEX IF NOT EXISTS ix_gebeurte ON gebeurtenissen(persoon_id);
 CREATE INDEX IF NOT EXISTS ix_fotos ON fotos(persoon_id);
 `);
+
+// Installaties van vóór de gebruikerslijst missen deze kolom nog.
+try { db.exec('ALTER TABLE sessies ADD COLUMN gebruiker_id INTEGER'); } catch { /* kolom bestaat al */ }
 
 /* ---------------------------------------------------------------- hulpjes */
 
@@ -264,7 +298,35 @@ function gebeurtenissenVan(id) {
 }
 
 function fotosVan(id) {
-  return db.prepare('SELECT * FROM fotos WHERE persoon_id = ? ORDER BY volgorde, id').all(heel(id));
+  return db.prepare('SELECT * FROM fotos WHERE persoon_id = ? ORDER BY volgorde, id').all(heel(id))
+    .map((f) => ({ ...f, tags: tagsVanFoto(f.id) }));
+}
+
+/** Wie staat er op deze foto, en waar? x en y zijn 0..1 van de afbeelding. */
+function tagsVanFoto(fotoId) {
+  return db.prepare(`
+    SELECT t.id, t.persoon_id, t.x, t.y, p.voornamen, p.roepnaam, p.tussenvoegsels, p.achternaam, p.geslacht
+    FROM foto_personen t JOIN personen p ON p.id = t.persoon_id
+    WHERE t.foto_id = ? ORDER BY t.id`).all(heel(fotoId)).map((r) => ({
+      id: r.id,
+      persoon_id: r.persoon_id,
+      naam: naam(r),
+      korte_naam: korteNaam(r),
+      geslacht: r.geslacht,
+      x: r.x,
+      y: r.y,
+    }));
+}
+
+/** Foto's waar deze persoon op is getagd (ook op foto's van iemand anders). */
+function getagdOp(persoonId) {
+  return db.prepare(`
+    SELECT f.*, t.x, t.y, f.persoon_id AS eigenaar_id,
+           trim(e.voornamen || ' ' || e.tussenvoegsels || ' ' || e.achternaam) AS eigenaar
+    FROM foto_personen t
+    JOIN fotos f ON f.id = t.foto_id
+    JOIN personen e ON e.id = f.persoon_id
+    WHERE t.persoon_id = ? ORDER BY f.jaar, f.id`).all(heel(persoonId));
 }
 
 /** Broers en zussen: dezelfde ouder(s), niet de persoon zelf. */
@@ -356,45 +418,110 @@ function koekjes(req) {
   }
   return uit;
 }
+const ROLLEN = { kijker: 1, bijdrager: 2, beheerder: 3 };
+const ROL_TEKST = {
+  kijker: 'Kijker — mag lezen',
+  bijdrager: 'Bijdrager — mag personen en foto\'s toevoegen en wijzigen',
+  beheerder: 'Beheerder — alles, inclusief accounts en instellingen',
+};
+const rolVan = (r) => (ROLLEN[r] ? r : 'kijker');
+
+/** Een sessie levert altijd de actuele rol op: deactiveren werkt direct door. */
 function sessie(req) {
   const token = koekjes(req).stamboom_sessie;
   if (!token) return null;
-  const r = db.prepare('SELECT * FROM sessies WHERE token = ?').get(token);
+  const r = db.prepare(`
+    SELECT s.token, s.verloopt, s.gebruiker AS sessie_naam, s.gebruiker_id,
+           g.naam, g.rol, g.actief
+    FROM sessies s LEFT JOIN gebruikers g ON g.id = s.gebruiker_id
+    WHERE s.token = ?`).get(token);
   if (!r || r.verloopt < Date.now()) return null;
-  return r;
+  if (r.gebruiker_id && (!r.naam || !r.actief)) return null;
+  return {
+    token: r.token,
+    gebruiker_id: r.gebruiker_id || null,
+    gebruiker: r.naam || r.sessie_naam || 'beheerder',
+    // Een sessie van vóór de gebruikerslijst was per definitie de beheerder.
+    rol: r.gebruiker_id ? rolVan(r.rol) : 'beheerder',
+    verloopt: r.verloopt,
+  };
 }
-function nieuweSessie(res) {
+function nieuweSessie(res, gebruiker) {
   const token = crypto.randomBytes(32).toString('hex');
   const verloopt = Date.now() + 30 * 24 * 3600 * 1000;
-  db.prepare('INSERT INTO sessies (token, gebruiker, verloopt) VALUES (?, ?, ?)').run(token, 'beheerder', verloopt);
+  db.prepare('INSERT INTO sessies (token, gebruiker, gebruiker_id, verloopt) VALUES (?, ?, ?, ?)')
+    .run(token, gebruiker ? gebruiker.naam : 'beheerder', gebruiker && gebruiker.id ? gebruiker.id : null, verloopt);
   const beveiligd = String(process.env.KOEKJE_BEVEILIGD || '0') === '1' ? '; Secure' : '';
   res.setHeader('set-cookie', `stamboom_sessie=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${30 * 24 * 3600}${beveiligd}`);
 }
+// Per adres én per account, zodat één iemand die blijft proberen de rest niet blokkeert.
 const loginPogingen = new Map();
-function magProberen(ip) {
+function magProberen(sleutelPoging) {
   const nuMs = Date.now();
-  const lijst = (loginPogingen.get(ip) || []).filter((t) => nuMs - t < 60_000);
-  loginPogingen.set(ip, lijst);
+  const lijst = (loginPogingen.get(sleutelPoging) || []).filter((t) => nuMs - t < 60_000);
+  loginPogingen.set(sleutelPoging, lijst);
   return lijst.length < 8;
 }
-function noteerPoging(ip) {
-  const lijst = loginPogingen.get(ip) || [];
+function noteerPoging(sleutelPoging) {
+  const lijst = loginPogingen.get(sleutelPoging) || [];
   lijst.push(Date.now());
-  loginPogingen.set(ip, lijst);
+  loginPogingen.set(sleutelPoging, lijst);
 }
 
-/** Zorgt dat er een beheerderswachtwoord is; bij een verse installatie wordt het weggeschreven. */
-function zorgBeheerder() {
-  if (sleutel('admin_hash')) return;
-  const uitEnv = process.env.ADMIN_PASSWORD;
-  const wachtwoord = uitEnv || crypto.randomBytes(9).toString('base64url');
-  zetSleutel('admin_hash', hashWachtwoord(wachtwoord));
-  if (!uitEnv) {
-    fs.writeFileSync(path.join(DATA, 'admin-wachtwoord.txt'), `${wachtwoord}\n`, { mode: 0o600 });
-    console.log(`[stamboom] Beheerderswachtwoord aangemaakt: zie ${path.join(DATA, 'admin-wachtwoord.txt')}`);
+/* ---------------------------------------------------------------- logboek */
+
+function logActie(s, actie, doel = '', details = '', ip = '') {
+  try {
+    db.prepare('INSERT INTO logboek (tijd, gebruiker, rol, actie, doel, details, ip) VALUES (?,?,?,?,?,?,?)')
+      .run(nu(), s ? s.gebruiker : 'gast', s ? s.rol : '', String(actie).slice(0, 60),
+        String(doel).slice(0, 200), String(details).slice(0, 500), String(ip).slice(0, 60));
+  } catch (e) {
+    console.error('[stamboom] logboek mislukt:', e.message);
   }
 }
-zorgBeheerder();
+
+/* -------------------------------------------------------------- gebruikers */
+
+const isBeheerder = (s) => Boolean(s) && s.rol === 'beheerder';
+const magWijzigen = (s) => Boolean(s) && ROLLEN[s.rol] >= 2;
+
+function gebruikersLijst() {
+  return db.prepare(`SELECT id, naam, rol, aangemaakt, laatste_login, actief FROM gebruikers ORDER BY
+    CASE rol WHEN 'beheerder' THEN 0 WHEN 'bijdrager' THEN 1 ELSE 2 END, naam COLLATE NOCASE`).all();
+}
+function aantalBeheerders() {
+  return db.prepare("SELECT COUNT(*) AS n FROM gebruikers WHERE rol = 'beheerder' AND actief = 1").get().n;
+}
+
+/**
+ * Zorgt dat er altijd een beheerdersaccount is. Bij een verse installatie komt
+ * het wachtwoord uit ADMIN_PASSWORD of wordt het weggeschreven naar data/.
+ */
+function zorgGebruikers() {
+  const bestaand = db.prepare('SELECT COUNT(*) AS n FROM gebruikers').get().n;
+  if (bestaand > 0) {
+    // Oude installaties: het wachtwoord in `instellingen` is van de beheerder.
+    const beheerder = db.prepare("SELECT * FROM gebruikers WHERE rol = 'beheerder' ORDER BY id LIMIT 1").get();
+    if (beheerder && !beheerder.wachtwoord_hash && sleutel('admin_hash')) {
+      db.prepare('UPDATE gebruikers SET wachtwoord_hash = ? WHERE id = ?').run(sleutel('admin_hash'), beheerder.id);
+    }
+    return;
+  }
+  let afdruk = sleutel('admin_hash');
+  if (!afdruk) {
+    const uitEnv = process.env.ADMIN_PASSWORD;
+    const wachtwoord = uitEnv || crypto.randomBytes(9).toString('base64url');
+    afdruk = hashWachtwoord(wachtwoord);
+    zetSleutel('admin_hash', afdruk);
+    if (!uitEnv) {
+      fs.writeFileSync(path.join(DATA, 'admin-wachtwoord.txt'), `${wachtwoord}\n`, { mode: 0o600 });
+      console.log(`[stamboom] Beheerderswachtwoord aangemaakt: zie ${path.join(DATA, 'admin-wachtwoord.txt')}`);
+    }
+  }
+  db.prepare("INSERT INTO gebruikers (naam, wachtwoord_hash, rol, aangemaakt) VALUES ('beheerder', ?, 'beheerder', ?)")
+    .run(afdruk, nu());
+}
+zorgGebruikers();
 
 /* ---------------------------------------------------------------- GEDCOM */
 
@@ -713,6 +840,7 @@ function persoonVolledig(id) {
     broers_zussen: broersZussen(id),
     gebeurtenissen: gebeurtenissenVan(id),
     fotos: fotosVan(id),
+    getagd_op: getagdOp(id),
     bronnen: db.prepare(`SELECT DISTINCT b.* FROM bronnen b JOIN gebeurtenissen g ON g.bron_id=b.id WHERE g.persoon_id=?`).all(heel(id)),
   };
 }
@@ -757,31 +885,77 @@ async function verwerk(req, res) {
 
   if (pad === '/healthz') return json(res, 200, { ok: true, versie: VERSIE });
   if (pad === '/api/versie') return json(res, 200, { versie: VERSIE, app: 'Werdens Stamboom' });
+
   if (pad === '/api/login' && methode === 'POST') {
-    if (!magProberen(ip)) return fout(res, 429, 'Te veel pogingen; wacht een minuut.');
-    noteerPoging(ip);
     let body;
     try { body = await leesBody(req, 4096); } catch { return fout(res, 400, 'Ongeldig verzoek'); }
-    if (checkWachtwoord(body.wachtwoord || '', sleutel('admin_hash'))) {
-      nieuweSessie(res);
-      return json(res, 200, { ok: true });
+    const naamIn = String(body.naam || '').trim() || 'beheerder';
+    const pogingSleutel = `${ip}|${naamIn.toLowerCase()}`;
+    if (!magProberen(pogingSleutel)) return fout(res, 429, 'Te veel pogingen; wacht een minuut.');
+    noteerPoging(pogingSleutel);
+    const gebruiker = db.prepare('SELECT * FROM gebruikers WHERE naam = ? COLLATE NOCASE').get(naamIn);
+    let gelukt = false;
+    if (gebruiker) gelukt = Boolean(gebruiker.actief) && checkWachtwoord(body.wachtwoord || '', gebruiker.wachtwoord_hash);
+    // Compatibel met een installatie van vóór de gebruikerslijst.
+    else if (naamIn.toLowerCase() === 'beheerder') gelukt = checkWachtwoord(body.wachtwoord || '', sleutel('admin_hash'));
+
+    if (!gelukt) {
+      logActie(s, 'inloggen-mislukt', naamIn, 'onjuist wachtwoord of account uit', ip);
+      return fout(res, 401, 'Onjuiste naam of wachtwoord');
     }
-    return fout(res, 401, 'Onjuist wachtwoord');
+    if (gebruiker) {
+      db.prepare('UPDATE gebruikers SET laatste_login = ? WHERE id = ?').run(nu(), gebruiker.id);
+    }
+    nieuweSessie(res, gebruiker ? { id: gebruiker.id, naam: gebruiker.naam } : { id: null, naam: 'beheerder' });
+    logActie({ gebruiker: gebruiker ? gebruiker.naam : 'beheerder', rol: gebruiker ? rolVan(gebruiker.rol) : 'beheerder' },
+      'inloggen', gebruiker ? gebruiker.naam : 'beheerder', 'geslaagd', ip);
+    return json(res, 200, { ok: true, rol: gebruiker ? rolVan(gebruiker.rol) : 'beheerder' });
   }
   if (pad === '/api/logout' && methode === 'POST') {
     const token = koekjes(req).stamboom_sessie;
     if (token) db.prepare('DELETE FROM sessies WHERE token = ?').run(token);
+    if (s) logActie(s, 'uitloggen', s.gebruiker, '', ip);
     res.setHeader('set-cookie', 'stamboom_sessie=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
     return json(res, 200, { ok: true });
   }
-  if (pad === '/api/ik') return json(res, 200, { ingelogd: Boolean(s), gebruiker: s ? s.gebruiker : null, openbaar: OPENBAAR });
+  if (pad === '/api/ik') {
+    return json(res, 200, {
+      ingelogd: Boolean(s),
+      gebruiker: s ? s.gebruiker : null,
+      rol: s ? s.rol : null,
+      rol_tekst: s ? ROL_TEKST[s.rol] : '',
+      mag_wijzigen: magWijzigen(s),
+      mag_beheren: isBeheerder(s),
+      rollen: ROL_TEKST,
+      openbaar: OPENBAAR,
+    });
+  }
+
+  // Iedereen met een account mag zijn eigen wachtwoord kiezen, ook een kijker.
+  if (pad === '/api/mijn-wachtwoord' && methode === 'POST') {
+    if (!s) return fout(res, 401, 'Log eerst in');
+    let body;
+    try { body = await leesBody(req, 4096); } catch { return fout(res, 400, 'Ongeldig verzoek'); }
+    if (String(body.nieuw || '').length < 8) return fout(res, 400, 'Kies een wachtwoord van minstens 8 tekens.');
+    const gebruiker = s.gebruiker_id
+      ? db.prepare('SELECT * FROM gebruikers WHERE id = ?').get(s.gebruiker_id)
+      : null;
+    const huidig = gebruiker ? gebruiker.wachtwoord_hash : sleutel('admin_hash');
+    if (!checkWachtwoord(body.oud || '', huidig)) return fout(res, 403, 'Het huidige wachtwoord klopt niet.');
+    const afdruk = hashWachtwoord(body.nieuw);
+    if (gebruiker) db.prepare('UPDATE gebruikers SET wachtwoord_hash = ? WHERE id = ?').run(afdruk, gebruiker.id);
+    else zetSleutel('admin_hash', afdruk);
+    logActie(s, 'wachtwoord-gewijzigd', s.gebruiker, 'eigen account', ip);
+    return json(res, 200, { ok: true });
+  }
 
   // Vanaf hier: leesrechten nodig voor API-routes.
   if (pad.startsWith('/api/')) {
     if (schrijf && !s) return fout(res, 401, 'Log eerst in');
+    if (schrijf && !magWijzigen(s)) return fout(res, 403, 'Dit account mag alleen lezen.');
     if (!schrijf && !magLezen) return fout(res, 401, 'Log eerst in');
     try {
-      return await api(req, res, pad, methode, url);
+      return await api(req, res, pad, methode, url, s, ip);
     } catch (e) {
       console.error('[stamboom] API-fout', pad, e);
       return fout(res, 500, 'Er ging iets mis bij het verwerken.');
@@ -796,7 +970,10 @@ async function verwerk(req, res) {
   return stuurStatisch(req, res, pad);
 }
 
-async function api(req, res, pad, methode, url) {
+/** Alleen voor de beheerder. */
+const eisBeheerder = (res, s) => (isBeheerder(s) ? null : fout(res, 403, 'Alleen een beheerder mag dit.'));
+
+async function api(req, res, pad, methode, url, s, ip = '') {
   /* ---- overzicht & zoeken ---- */
   if (pad === '/api/overzicht' && methode === 'GET') return json(res, 200, overzicht());
   if (pad === '/api/zoek' && methode === 'GET') {
@@ -821,6 +998,7 @@ async function api(req, res, pad, methode, url) {
   }
   if (pad === '/api/gedcom' && methode === 'GET') {
     const tekst = gedcomVanAlles();
+    logActie(s, 'gedcom-export', 'alle personen', `${tekst.split('\n').length} regels`, ip);
     res.writeHead(200, {
       'content-type': 'text/plain; charset=utf-8',
       'content-disposition': `attachment; filename="werdens-stamboom-${new Date().toISOString().slice(0, 10)}.ged"`,
@@ -828,9 +1006,37 @@ async function api(req, res, pad, methode, url) {
     return res.end(tekst);
   }
   if (pad === '/api/gedcom' && methode === 'POST') {
+    const nee = eisBeheerder(res, s);
+    if (nee) return nee;
     const body = await leesBody(req, 24 * 1024 * 1024);
     if (!body.gedcom || !/0\s+HEAD/.test(body.gedcom)) return fout(res, 400, 'Dit lijkt geen GEDCOM-bestand (geen HEAD-regel).');
-    return json(res, 200, { ok: true, ...importeerGedcom(body.gedcom) });
+    const uitkomst = importeerGedcom(body.gedcom);
+    logActie(s, 'gedcom-import', 'bestand', `${uitkomst.personen} personen, ${uitkomst.relaties} relaties`, ip);
+    return json(res, 200, { ok: true, ...uitkomst });
+  }
+
+  /* ---- drukwerk ---- */
+  if (pad === '/api/pdf/kwartierstaat' && methode === 'GET') {
+    const q = url.searchParams;
+    const id = heel(q.get('persoon')) || middenPersoon();
+    if (!id || !persoon(id)) return fout(res, 404, 'Persoon niet gevonden');
+    const generaties = Math.min(6, Math.max(2, heel(q.get('generaties')) || 4));
+    const formaat = ['a3', 'a4', 'a5'].includes(String(q.get('formaat'))) ? String(q.get('formaat')) : 'a3';
+    const stand = q.get('stand') === 'staand' ? 'staand' : 'liggend';
+    const pdf = drukwerk.kwartierstaat(drukFuncs, { persoonId: id, generaties, formaat, stand });
+    const buffer = pdf.eindig();
+    logActie(s, 'pdf-kwartierstaat', persoon(id).naam, `${formaat} ${stand}, ${generaties} generaties`, ip);
+    return stuurPdf(res, buffer, `kwartierstaat-${slug(persoon(id).naam)}-${generaties}gen.pdf`);
+  }
+  if (pad === '/api/pdf/boek' && methode === 'GET') {
+    const q = url.searchParams;
+    const id = heel(q.get('persoon')) || middenPersoon();
+    if (!id || !persoon(id)) return fout(res, 404, 'Persoon niet gevonden');
+    const generaties = Math.min(6, Math.max(2, heel(q.get('generaties')) || 3));
+    const pdf = drukwerk.boek(drukFuncs, { persoonId: id, generaties, fotos: q.get('fotos') !== '0' });
+    const buffer = pdf.eindig();
+    logActie(s, 'pdf-boek', persoon(id).naam, `${generaties} generaties, ${pdf.paginas.length} pagina's`, ip);
+    return stuurPdf(res, buffer, `familieboek-${slug(persoon(id).naam)}.pdf`);
   }
 
   /* ---- personen ---- */
@@ -847,7 +1053,9 @@ async function api(req, res, pad, methode, url) {
     const waarden = PERSOON_VELDEN.map((v) => schoon(body[v], v === 'bio' ? 8000 : 300));
     const r = db.prepare(`INSERT INTO personen (${PERSOON_VELDEN.join(',')}, aangemaakt, gewijzigd)
       VALUES (${PERSOON_VELDEN.map(() => '?').join(',')}, ?, ?)`).run(...waarden, nu(), nu());
-    return json(res, 201, persoonVolledig(Number(r.lastInsertRowid)));
+    const nieuw = persoonVolledig(Number(r.lastInsertRowid));
+    logActie(s, 'persoon-toegevoegd', nieuw.persoon.naam, '', ip);
+    return json(res, 201, nieuw);
   }
 
   const mPersoon = pad.match(/^\/api\/personen\/(\d+)$/);
@@ -858,24 +1066,30 @@ async function api(req, res, pad, methode, url) {
       return p ? json(res, 200, p) : fout(res, 404, 'Persoon niet gevonden');
     }
     if (methode === 'PATCH' || methode === 'PUT') {
-      if (!persoon(id)) return fout(res, 404, 'Persoon niet gevonden');
+      const bestaand = persoon(id);
+      if (!bestaand) return fout(res, 404, 'Persoon niet gevonden');
       const body = await leesBody(req);
       const velden = PERSOON_VELDEN.filter((v) => body[v] !== undefined);
       if (!velden.length) return fout(res, 400, 'Niets om te wijzigen');
       const sql = velden.map((v) => `${v} = ?`).join(', ');
       db.prepare(`UPDATE personen SET ${sql}, gewijzigd = ? WHERE id = ?`)
         .run(...velden.map((v) => schoon(body[v], v === 'bio' ? 8000 : 300)), nu(), id);
+      logActie(s, 'persoon-gewijzigd', bestaand.naam, velden.join(', '), ip);
       return json(res, 200, persoonVolledig(id));
     }
     if (methode === 'DELETE') {
-      if (!persoon(id)) return fout(res, 404, 'Persoon niet gevonden');
+      const bestaand = persoon(id);
+      if (!bestaand) return fout(res, 404, 'Persoon niet gevonden');
       db.prepare('DELETE FROM relaties WHERE persoon_a = ? OR persoon_b = ?').run(id, id);
       db.prepare('DELETE FROM gebeurtenissen WHERE persoon_id = ?').run(id);
+      db.prepare('DELETE FROM foto_personen WHERE persoon_id = ?').run(id);
+      db.prepare('DELETE FROM foto_personen WHERE foto_id IN (SELECT id FROM fotos WHERE persoon_id = ?)').run(id);
       for (const f of fotosVan(id)) {
         try { fs.unlinkSync(path.join(MEDIA, f.bestand)); } catch { /* bestand al weg */ }
       }
       db.prepare('DELETE FROM fotos WHERE persoon_id = ?').run(id);
       db.prepare('DELETE FROM personen WHERE id = ?').run(id);
+      logActie(s, 'persoon-verwijderd', bestaand.naam, '', ip);
       return json(res, 200, { ok: true });
     }
   }
@@ -894,19 +1108,22 @@ async function api(req, res, pad, methode, url) {
       if (heeft) return fout(res, 409, 'Deze ouderrelatie bestaat al.');
       const rol = body.rol === 'moeder' ? 'moeder' : body.rol === 'vader' ? 'vader' : (persoon(b).geslacht === 'v' ? 'moeder' : 'vader');
       const r = db.prepare(`INSERT INTO relaties (soort, persoon_a, persoon_b, rol) VALUES ('ouder', ?, ?, ?)`).run(a, b, rol);
+      logActie(s, 'relatie-toegevoegd', persoon(a).naam, `${rol}: ${persoon(b).naam}`, ip);
       return json(res, 201, { id: Number(r.lastInsertRowid), soort, persoon_a: a, persoon_b: b, rol });
     }
     const bestaat = db.prepare(`SELECT id FROM relaties WHERE soort='partner' AND ((persoon_a=? AND persoon_b=?) OR (persoon_a=? AND persoon_b=?))`).get(a, b, b, a);
     if (bestaat) return fout(res, 409, 'Deze partnerrelatie bestaat al.');
     const r = db.prepare(`INSERT INTO relaties (soort, persoon_a, persoon_b, datum, plaats, status, notitie) VALUES ('partner',?,?,?,?,?,?)`)
       .run(a, b, schoon(body.datum, 40), schoon(body.plaats, 200), schoon(body.status, 40), schoon(body.notitie));
+    logActie(s, 'partnerschap-toegevoegd', persoon(a).naam, `met ${persoon(b).naam}`, ip);
     return json(res, 201, { id: Number(r.lastInsertRowid) });
   }
   const mRel = pad.match(/^\/api\/relaties\/(\d+)$/);
   if (mRel && methode === 'DELETE') {
-    const r = db.prepare('SELECT id FROM relaties WHERE id = ?').get(Number(mRel[1]));
+    const r = db.prepare('SELECT id, soort, persoon_a, persoon_b FROM relaties WHERE id = ?').get(Number(mRel[1]));
     if (!r) return fout(res, 404, 'Relatie niet gevonden');
     db.prepare('DELETE FROM relaties WHERE id = ?').run(Number(mRel[1]));
+    logActie(s, 'relatie-verwijderd', r.soort, `${r.persoon_a} ↔ ${r.persoon_b}`, ip);
     return json(res, 200, { ok: true });
   }
 
@@ -917,11 +1134,14 @@ async function api(req, res, pad, methode, url) {
     if (!pid || !persoon(pid)) return fout(res, 404, 'Persoon niet gevonden');
     const r = db.prepare(`INSERT INTO gebeurtenissen (persoon_id, soort, datum, plaats, omschrijving, bron_id) VALUES (?,?,?,?,?,?)`)
       .run(pid, schoon(body.soort) || 'anders', schoon(body.datum, 40), schoon(body.plaats, 200), schoon(body.omschrijving, 2000), heel(body.bron_id));
+    logActie(s, 'gebeurtenis-toegevoegd', persoon(pid).naam, schoon(body.soort) || 'anders', ip);
     return json(res, 201, { id: Number(r.lastInsertRowid) });
   }
   const mGeb = pad.match(/^\/api\/gebeurtenissen\/(\d+)$/);
   if (mGeb && methode === 'DELETE') {
+    const g = db.prepare('SELECT * FROM gebeurtenissen WHERE id = ?').get(Number(mGeb[1]));
     db.prepare('DELETE FROM gebeurtenissen WHERE id = ?').run(Number(mGeb[1]));
+    if (g) logActie(s, 'gebeurtenis-verwijderd', persoon(g.persoon_id) ? persoon(g.persoon_id).naam : '', g.soort, ip);
     return json(res, 200, { ok: true });
   }
 
@@ -934,16 +1154,24 @@ async function api(req, res, pad, methode, url) {
     if (!schoon(body.titel)) return fout(res, 400, 'Geef de bron een titel.');
     const r = db.prepare(`INSERT INTO bronnen (titel, soort, auteur, jaar, url, bewaarplaats, citaat) VALUES (?,?,?,?,?,?,?)`)
       .run(schoon(body.titel, 300), schoon(body.soort, 60), schoon(body.auteur, 200), schoon(body.jaar, 20), schoon(body.url, 500), schoon(body.bewaarplaats, 300), schoon(body.citaat, 2000));
+    logActie(s, 'bron-toegevoegd', schoon(body.titel, 300), '', ip);
     return json(res, 201, db.prepare('SELECT * FROM bronnen WHERE id = ?').get(Number(r.lastInsertRowid)));
   }
   const mBron = pad.match(/^\/api\/bronnen\/(\d+)$/);
   if (mBron && methode === 'DELETE') {
+    const b = db.prepare('SELECT * FROM bronnen WHERE id = ?').get(Number(mBron[1]));
     db.prepare('UPDATE gebeurtenissen SET bron_id = NULL WHERE bron_id = ?').run(Number(mBron[1]));
     db.prepare('DELETE FROM bronnen WHERE id = ?').run(Number(mBron[1]));
+    if (b) logActie(s, 'bron-verwijderd', b.titel, '', ip);
     return json(res, 200, { ok: true });
   }
 
   /* ---- foto's ---- */
+  if (pad === '/api/fotos' && methode === 'GET') {
+    const rijen = db.prepare(`SELECT f.*, trim(p.voornamen || ' ' || p.tussenvoegsels || ' ' || p.achternaam) AS eigenaar
+      FROM fotos f JOIN personen p ON p.id = f.persoon_id ORDER BY f.id DESC LIMIT 300`).all();
+    return json(res, 200, { fotos: rijen.map((f) => ({ ...f, tags: tagsVanFoto(f.id) })) });
+  }
   if (pad === '/api/fotos' && methode === 'POST') {
     const body = await leesBody(req, 12 * 1024 * 1024);
     const pid = heel(body.persoon_id);
@@ -958,18 +1186,146 @@ async function api(req, res, pad, methode, url) {
     const r = db.prepare('INSERT INTO fotos (persoon_id, bestand, bijschrift, jaar, volgorde) VALUES (?,?,?,?,?)')
       .run(pid, bestand, schoon(body.bijschrift, 300), schoon(body.jaar, 20), heel(body.volgorde) || 0);
     if (!persoon(pid).foto) db.prepare('UPDATE personen SET foto = ? WHERE id = ?').run(bestand, pid);
+    logActie(s, 'foto-toegevoegd', persoon(pid).naam, schoon(body.bijschrift, 120), ip);
     return json(res, 201, db.prepare('SELECT * FROM fotos WHERE id = ?').get(Number(r.lastInsertRowid)));
   }
   const mFoto = pad.match(/^\/api\/fotos\/(\d+)$/);
+  if (mFoto && methode === 'GET') {
+    const f = db.prepare('SELECT * FROM fotos WHERE id = ?').get(Number(mFoto[1]));
+    if (!f) return fout(res, 404, 'Foto niet gevonden');
+    return json(res, 200, { ...f, tags: tagsVanFoto(f.id) });
+  }
   if (mFoto && methode === 'DELETE') {
     const f = db.prepare('SELECT * FROM fotos WHERE id = ?').get(Number(mFoto[1]));
     if (!f) return fout(res, 404, 'Foto niet gevonden');
+    db.prepare('DELETE FROM foto_personen WHERE foto_id = ?').run(f.id);
     db.prepare('DELETE FROM fotos WHERE id = ?').run(f.id);
     db.prepare('UPDATE personen SET foto = (SELECT bestand FROM fotos WHERE persoon_id = ? ORDER BY volgorde, id LIMIT 1) WHERE id = ? AND foto = ?')
       .run(f.persoon_id, f.persoon_id, f.bestand);
     try { fs.unlinkSync(path.join(MEDIA, f.bestand)); } catch { /* al weg */ }
+    logActie(s, 'foto-verwijderd', persoon(f.persoon_id) ? persoon(f.persoon_id).naam : '', f.bijschrift, ip);
     return json(res, 200, { ok: true });
   }
+
+  /* ---- personen op foto's taggen ---- */
+  const mTags = pad.match(/^\/api\/fotos\/(\d+)\/tags$/);
+  if (mTags && methode === 'POST') {
+    const foto = db.prepare('SELECT * FROM fotos WHERE id = ?').get(Number(mTags[1]));
+    if (!foto) return fout(res, 404, 'Foto niet gevonden');
+    const body = await leesBody(req, 8192);
+    const pid = heel(body.persoon_id);
+    if (!pid || !persoon(pid)) return fout(res, 404, 'Persoon niet gevonden');
+    const x = Math.min(1, Math.max(0, Number(body.x)));
+    const y = Math.min(1, Math.max(0, Number(body.y)));
+    const bestaat = db.prepare('SELECT id FROM foto_personen WHERE foto_id = ? AND persoon_id = ?').get(foto.id, pid);
+    if (bestaat) {
+      db.prepare('UPDATE foto_personen SET x = ?, y = ? WHERE id = ?').run(Number.isFinite(x) ? x : 0.5, Number.isFinite(y) ? y : 0.5, bestaat.id);
+    } else {
+      db.prepare('INSERT INTO foto_personen (foto_id, persoon_id, x, y) VALUES (?,?,?,?)')
+        .run(foto.id, pid, Number.isFinite(x) ? x : 0.5, Number.isFinite(y) ? y : 0.5);
+    }
+    logActie(s, 'persoon-getagd', persoon(pid).naam, `foto ${foto.id}`, ip);
+    return json(res, 200, { ok: true, tags: tagsVanFoto(foto.id) });
+  }
+  const mTagDel = pad.match(/^\/api\/fotos\/(\d+)\/tags\/(\d+)$/);
+  if (mTagDel && methode === 'DELETE') {
+    const foto = db.prepare('SELECT * FROM fotos WHERE id = ?').get(Number(mTagDel[1]));
+    if (!foto) return fout(res, 404, 'Foto niet gevonden');
+    const tag = db.prepare('SELECT * FROM foto_personen WHERE id = ? AND foto_id = ?').get(Number(mTagDel[2]), foto.id);
+    if (!tag) return fout(res, 404, 'Tag niet gevonden');
+    db.prepare('DELETE FROM foto_personen WHERE id = ?').run(tag.id);
+    logActie(s, 'tag-verwijderd', persoon(tag.persoon_id) ? persoon(tag.persoon_id).naam : '', `foto ${foto.id}`, ip);
+    return json(res, 200, { ok: true, tags: tagsVanFoto(foto.id) });
+  }
+
+  /* ---- gebruikers & rollen ---- */
+  if (pad === '/api/gebruikers' && methode === 'GET') {
+    const nee = eisBeheerder(res, s);
+    if (nee) return nee;
+    return json(res, 200, { gebruikers: gebruikersLijst(), rollen: ROL_TEKST });
+  }
+  if (pad === '/api/gebruikers' && methode === 'POST') {
+    const nee = eisBeheerder(res, s);
+    if (nee) return nee;
+    const body = await leesBody(req, 8192);
+    const naamIn = schoon(body.naam, 60);
+    if (naamIn.length < 2) return fout(res, 400, 'Kies een naam van minstens 2 tekens.');
+    if (String(body.wachtwoord || '').length < 8) return fout(res, 400, 'Kies een wachtwoord van minstens 8 tekens.');
+    const rol = ROLLEN[body.rol] ? body.rol : 'kijker';
+    const bestaat = db.prepare('SELECT id FROM gebruikers WHERE naam = ? COLLATE NOCASE').get(naamIn);
+    if (bestaat) return fout(res, 409, 'Er is al een account met deze naam.');
+    const r = db.prepare('INSERT INTO gebruikers (naam, wachtwoord_hash, rol, aangemaakt) VALUES (?,?,?,?)')
+      .run(naamIn, hashWachtwoord(body.wachtwoord), rol, nu());
+    logActie(s, 'gebruiker-toegevoegd', naamIn, rol, ip);
+    return json(res, 201, { id: Number(r.lastInsertRowid), naam: naamIn, rol });
+  }
+  const mGebruiker = pad.match(/^\/api\/gebruikers\/(\d+)$/);
+  if (mGebruiker) {
+    const nee = eisBeheerder(res, s);
+    if (nee) return nee;
+    const id = Number(mGebruiker[1]);
+    const doel = db.prepare('SELECT * FROM gebruikers WHERE id = ?').get(id);
+    if (!doel) return fout(res, 404, 'Account niet gevonden');
+
+    if (methode === 'PATCH') {
+      const body = await leesBody(req, 8192);
+      const wijzigingen = [];
+      const waarden = [];
+      if (body.rol !== undefined) {
+        if (!ROLLEN[body.rol]) return fout(res, 400, 'Onbekende rol.');
+        if (doel.rol === 'beheerder' && body.rol !== 'beheerder' && aantalBeheerders() <= 1) {
+          return fout(res, 409, 'Er moet minstens één actieve beheerder blijven.');
+        }
+        wijzigingen.push('rol = ?');
+        waarden.push(body.rol);
+      }
+      if (body.actief !== undefined) {
+        const actief = body.actief ? 1 : 0;
+        if (!actief && doel.rol === 'beheerder' && aantalBeheerders() <= 1) {
+          return fout(res, 409, 'Er moet minstens één actieve beheerder blijven.');
+        }
+        if (!actief && s.gebruiker_id === id) return fout(res, 409, 'Je kunt je eigen account niet uitzetten.');
+        wijzigingen.push('actief = ?');
+        waarden.push(actief);
+      }
+      if (body.wachtwoord) {
+        if (String(body.wachtwoord).length < 8) return fout(res, 400, 'Kies een wachtwoord van minstens 8 tekens.');
+        wijzigingen.push('wachtwoord_hash = ?');
+        waarden.push(hashWachtwoord(body.wachtwoord));
+      }
+      if (!wijzigingen.length) return fout(res, 400, 'Niets om te wijzigen');
+      db.prepare(`UPDATE gebruikers SET ${wijzigingen.join(', ')} WHERE id = ?`).run(...waarden, id);
+      if (body.actief !== undefined && !body.actief) db.prepare('DELETE FROM sessies WHERE gebruiker_id = ?').run(id);
+      logActie(s, 'gebruiker-gewijzigd', doel.naam, [body.rol, body.actief !== undefined ? (body.actief ? 'actief' : 'uitgezet') : '', body.wachtwoord ? 'nieuw wachtwoord' : ''].filter(Boolean).join(', '), ip);
+      return json(res, 200, { ok: true });
+    }
+    if (methode === 'DELETE') {
+      if (s.gebruiker_id === id) return fout(res, 409, 'Je kunt je eigen account niet verwijderen.');
+      if (doel.rol === 'beheerder' && aantalBeheerders() <= 1) return fout(res, 409, 'Er moet minstens één actieve beheerder blijven.');
+      db.prepare('DELETE FROM sessies WHERE gebruiker_id = ?').run(id);
+      db.prepare('DELETE FROM gebruikers WHERE id = ?').run(id);
+      logActie(s, 'gebruiker-verwijderd', doel.naam, doel.rol, ip);
+      return json(res, 200, { ok: true });
+    }
+  }
+
+  /* ---- logboek ---- */
+  if (pad === '/api/logboek' && methode === 'GET') {
+    const nee = eisBeheerder(res, s);
+    if (nee) return nee;
+    const limiet = Math.min(500, Math.max(1, heel(url.searchParams.get('limit')) || 120));
+    const gebruiker = String(url.searchParams.get('gebruiker') || '').trim();
+    const actie = String(url.searchParams.get('actie') || '').trim();
+    const waar = [];
+    const p = [];
+    if (gebruiker) { waar.push('gebruiker = ?'); p.push(gebruiker); }
+    if (actie) { waar.push('actie LIKE ?'); p.push(`${actie}%`); }
+    const rijen = db.prepare(`SELECT * FROM logboek ${waar.length ? 'WHERE ' + waar.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`)
+      .all(...p, limiet);
+    return json(res, 200, { regels: rijen, acties: db.prepare('SELECT actie, COUNT(*) AS n FROM logboek GROUP BY actie ORDER BY n DESC').all() });
+  }
+
+  /* ---- instellingen ---- */
   if (pad === '/api/instellingen' && methode === 'GET') {
     return json(res, 200, {
       app_naam: sleutel('app_naam', 'Werdens Stamboom'),
@@ -979,14 +1335,20 @@ async function api(req, res, pad, methode, url) {
     });
   }
   if (pad === '/api/instellingen' && methode === 'PATCH') {
+    const nee = eisBeheerder(res, s);
+    if (nee) return nee;
     const body = await leesBody(req);
     for (const k of ['app_naam', 'familie_naam', 'ondertitel']) {
       if (body[k] !== undefined) zetSleutel(k, schoon(body[k], 80));
     }
     if (body.nieuw_wachtwoord) {
       if (String(body.nieuw_wachtwoord).length < 8) return fout(res, 400, 'Kies een wachtwoord van minstens 8 tekens.');
-      zetSleutel('admin_hash', hashWachtwoord(body.nieuw_wachtwoord));
+      const afdruk = hashWachtwoord(body.nieuw_wachtwoord);
+      zetSleutel('admin_hash', afdruk);
+      if (s.gebruiker_id) db.prepare("UPDATE gebruikers SET wachtwoord_hash = ? WHERE id = ?").run(afdruk, s.gebruiker_id);
+      logActie(s, 'wachtwoord-gewijzigd', s.gebruiker, 'via instellingen', ip);
     }
+    logActie(s, 'instellingen-gewijzigd', 'app', Object.keys(body).filter((k) => body[k] !== undefined).join(', '), ip);
     return json(res, 200, { ok: true });
   }
   if (pad === '/api/wachtwoord/vergeten' && methode === 'POST') {
@@ -995,6 +1357,39 @@ async function api(req, res, pad, methode, url) {
 
   return fout(res, 404, 'Onbekende route');
 }
+
+/* ---------------------------------------------------------------- pdf-hulp */
+
+function stuurPdf(res, buffer, bestandsnaam) {
+  res.writeHead(200, {
+    'content-type': 'application/pdf',
+    'content-disposition': `attachment; filename="${bestandsnaam}"`,
+    'content-length': buffer.length,
+    'cache-control': 'no-store',
+  });
+  res.end(buffer);
+}
+const slug = (tekst) => String(tekst || 'stamboom').toLowerCase()
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'stamboom';
+
+/* ------------------------------------------------------------ drukwerkdata */
+
+const drukFuncs = {
+  persoon,
+  persoonVolledig,
+  voorouders,
+  oudersVan,
+  kinderenVan,
+  partnersVan,
+  gebeurtenissenVan,
+  fotosVan,
+  naam,
+  korteNaam,
+  sleutel,
+  MEDIA,
+  bronnenVan: () => db.prepare('SELECT * FROM bronnen ORDER BY titel COLLATE NOCASE').all(),
+};
 
 /* ---------------------------------------------------------------- statisch */
 

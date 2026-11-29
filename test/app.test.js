@@ -305,3 +305,257 @@ test('een gebroken pad laat de server niet omvallen', async () => {
   const gezond = await verzoek('/healthz', { geenKoekje: true });
   assert.strictEqual(gezond.data.ok, true);
 });
+
+/* ---------------------------------------------------------------- rollen & accounts */
+
+async function inloggenAls(naam, wachtwoord) {
+  const r = await verzoek('/api/login', {
+    method: 'POST', geenKoekje: true,
+    body: JSON.stringify({ naam, wachtwoord }),
+  });
+  return { status: r.status, koekje: (r.headers.get('set-cookie') || '').split(';')[0] };
+}
+const als = (koek) => (pad, opties = {}) => verzoek(pad, {
+  ...opties, geenKoekje: true, headers: { ...(opties.headers || {}), cookie: koek },
+});
+
+test('de beheerder ziet zijn rol en mag alles', async () => {
+  const ik = await verzoek('/api/ik');
+  assert.strictEqual(ik.data.rol, 'beheerder');
+  assert.strictEqual(ik.data.mag_wijzigen, true);
+  assert.strictEqual(ik.data.mag_beheren, true);
+});
+
+test('een kijker leest alles maar mag niets wijzigen', async () => {
+  const aanmaken = await verzoek('/api/gebruikers', {
+    method: 'POST', body: JSON.stringify({ naam: 'tante', wachtwoord: 'tante12345', rol: 'kijker' }),
+  });
+  assert.strictEqual(aanmaken.status, 201);
+  const login = await inloggenAls('tante', 'tante12345');
+  assert.strictEqual(login.status, 200);
+  const tante = als(login.koekje);
+
+  const lezen = await tante('/api/personen');
+  assert.strictEqual(lezen.status, 200);
+
+  const schrijven = await tante('/api/personen', {
+    method: 'POST', body: JSON.stringify({ voornamen: 'Naam', achternaam: 'Van Tante' }),
+  });
+  assert.strictEqual(schrijven.status, 403);
+
+  const accounts = await tante('/api/gebruikers');
+  assert.strictEqual(accounts.status, 403);
+  const log = await tante('/api/logboek');
+  assert.strictEqual(log.status, 403);
+});
+
+test('dezelfde naam nog een keer geeft een conflict', async () => {
+  const r = await verzoek('/api/gebruikers', {
+    method: 'POST', body: JSON.stringify({ naam: 'TANTE', wachtwoord: 'nogwat12345', rol: 'kijker' }),
+  });
+  assert.strictEqual(r.status, 409);
+});
+
+test('een te kort wachtwoord voor een account wordt geweigerd', async () => {
+  const r = await verzoek('/api/gebruikers', {
+    method: 'POST', body: JSON.stringify({ naam: 'kort', wachtwoord: 'kort', rol: 'kijker' }),
+  });
+  assert.strictEqual(r.status, 400);
+});
+
+test('een bijdrager voegt personen toe maar regelt geen accounts', async () => {
+  const aanmaken = await verzoek('/api/gebruikers', {
+    method: 'POST', body: JSON.stringify({ naam: 'neef', wachtwoord: 'neef123456', rol: 'bijdrager' }),
+  });
+  assert.strictEqual(aanmaken.status, 201);
+  const login = await inloggenAls('neef', 'neef123456');
+  const neef = als(login.koekje);
+  const p = await neef('/api/personen', {
+    method: 'POST', body: JSON.stringify({ voornamen: 'Bram', achternaam: 'Bijdrager' }),
+  });
+  assert.strictEqual(p.status, 201);
+  const accounts = await neef('/api/gebruikers');
+  assert.strictEqual(accounts.status, 403);
+  const gedcom = await neef('/api/gedcom', { method: 'POST', body: JSON.stringify({ gedcom: '0 HEAD\n0 TRLR' }) });
+  assert.strictEqual(gedcom.status, 403);
+});
+
+test('het logboek onthoudt wie wat deed', async () => {
+  const r = await verzoek('/api/logboek?limit=100');
+  assert.strictEqual(r.status, 200);
+  const acties = r.data.regels.map((x) => x.actie);
+  assert.ok(acties.includes('persoon-toegevoegd'), 'persoon-toegevoegd ontbreekt');
+  assert.ok(acties.includes('gebruiker-toegevoegd'), 'gebruiker-toegevoegd ontbreekt');
+  assert.ok(acties.includes('inloggen'), 'inloggen ontbreekt');
+  const neefRegel = r.data.regels.find((x) => x.actie === 'persoon-toegevoegd' && x.gebruiker === 'neef');
+  assert.ok(neefRegel, 'de bijdrager staat niet in het logboek');
+  assert.strictEqual(neefRegel.rol, 'bijdrager');
+});
+
+test('een rol wijzigen werkt meteen door in de lopende sessie', async () => {
+  const lijst = await verzoek('/api/gebruikers');
+  const tante = lijst.data.gebruikers.find((u) => u.naam === 'tante');
+  const login = await inloggenAls('tante', 'tante12345');
+  const tanteApi = als(login.koekje);
+  const nogSteeds = await tanteApi('/api/personen', { method: 'POST', body: JSON.stringify({ voornamen: 'Nog', achternaam: 'Niet' }) });
+  assert.strictEqual(nogSteeds.status, 403);
+
+  const wijzig = await verzoek('/api/gebruikers/' + tante.id, {
+    method: 'PATCH', body: JSON.stringify({ rol: 'bijdrager' }),
+  });
+  assert.strictEqual(wijzig.status, 200);
+
+  const nu = await tanteApi('/api/ik');
+  assert.strictEqual(nu.data.rol, 'bijdrager');
+  const wel = await tanteApi('/api/personen', { method: 'POST', body: JSON.stringify({ voornamen: 'Wel', achternaam: 'Gelukt' }) });
+  assert.strictEqual(wel.status, 201);
+});
+
+test('een account uitzetten trekt de sessie in', async () => {
+  const lijst = await verzoek('/api/gebruikers');
+  const neef = lijst.data.gebruikers.find((u) => u.naam === 'neef');
+  const login = await inloggenAls('neef', 'neef123456');
+  const neefApi = als(login.koekje);
+  assert.strictEqual((await neefApi('/api/ik')).data.ingelogd, true);
+
+  const uit = await verzoek('/api/gebruikers/' + neef.id, { method: 'PATCH', body: JSON.stringify({ actief: false }) });
+  assert.strictEqual(uit.status, 200);
+  assert.strictEqual((await neefApi('/api/ik')).data.ingelogd, false);
+  const opnieuw = await inloggenAls('neef', 'neef123456');
+  assert.strictEqual(opnieuw.status, 401);
+
+  const aan = await verzoek('/api/gebruikers/' + neef.id, { method: 'PATCH', body: JSON.stringify({ actief: true }) });
+  assert.strictEqual(aan.status, 200);
+  const weer = await inloggenAls('neef', 'neef123456');
+  assert.strictEqual(weer.status, 200);
+});
+
+test('de laatste beheerder kan niet weg, niet uitgezet en niet gedegradeerd', async () => {
+  const lijst = await verzoek('/api/gebruikers');
+  const baas = lijst.data.gebruikers.find((u) => u.rol === 'beheerder');
+  const degradeer = await verzoek('/api/gebruikers/' + baas.id, { method: 'PATCH', body: JSON.stringify({ rol: 'kijker' }) });
+  assert.strictEqual(degradeer.status, 409);
+  const uitzetten = await verzoek('/api/gebruikers/' + baas.id, { method: 'PATCH', body: JSON.stringify({ actief: false }) });
+  assert.strictEqual(uitzetten.status, 409);
+  const wissen = await verzoek('/api/gebruikers/' + baas.id, { method: 'DELETE' });
+  assert.strictEqual(wissen.status, 409);
+});
+
+test('een eigen wachtwoord wijzigen vraagt het oude wachtwoord', async () => {
+  const fout = await verzoek('/api/mijn-wachtwoord', {
+    method: 'POST', body: JSON.stringify({ oud: 'verkeerd', nieuw: 'nieuwwachtwoord1' }),
+  });
+  assert.strictEqual(fout.status, 403);
+  const goed = await verzoek('/api/mijn-wachtwoord', {
+    method: 'POST', body: JSON.stringify({ oud: 'testwachtwoord123', nieuw: 'testwachtwoord123' }),
+  });
+  assert.strictEqual(goed.status, 200);
+  const login = await inloggenAls('beheerder', 'testwachtwoord123');
+  assert.strictEqual(login.status, 200);
+});
+
+/* ---------------------------------------------------------------- foto's taggen */
+
+let fotoId = 0;
+
+test('een foto taggen legt vast wie erop staat', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const upload = await verzoek('/api/fotos', {
+    method: 'POST',
+    body: JSON.stringify({ persoon_id: persoonB.id, data: 'data:image/png;base64,' + png, bijschrift: 'Groepsfoto' }),
+  });
+  assert.strictEqual(upload.status, 201);
+  fotoId = upload.data.id;
+
+  const tag = await verzoek(`/api/fotos/${fotoId}/tags`, {
+    method: 'POST', body: JSON.stringify({ persoon_id: persoonA.id, x: 0.25, y: 0.75 }),
+  });
+  assert.strictEqual(tag.status, 200);
+  assert.strictEqual(tag.data.tags.length, 1);
+  assert.strictEqual(tag.data.tags[0].persoon_id, persoonA.id);
+  assert.ok(Math.abs(tag.data.tags[0].x - 0.25) < 0.001);
+  assert.strictEqual(tag.data.tags[0].naam, persoonA.naam);
+
+  const detail = await verzoek('/api/personen/' + persoonA.id);
+  assert.strictEqual(detail.data.getagd_op.length, 1);
+  assert.strictEqual(detail.data.getagd_op[0].id, fotoId);
+  assert.match(detail.data.getagd_op[0].eigenaar, new RegExp(persoonB.naam.split(' ').pop()));
+
+  const foto = await verzoek('/api/fotos/' + fotoId);
+  assert.strictEqual(foto.data.tags.length, 1);
+});
+
+test('twee keer taggen overschrijft dezelfde tag in plaats van te stapelen', async () => {
+  const nog = await verzoek(`/api/fotos/${fotoId}/tags`, {
+    method: 'POST', body: JSON.stringify({ persoon_id: persoonA.id, x: 0.4, y: 0.4 }),
+  });
+  assert.strictEqual(nog.status, 200);
+  assert.strictEqual(nog.data.tags.length, 1);
+  assert.ok(Math.abs(nog.data.tags[0].x - 0.4) < 0.001);
+});
+
+test('een tag op een onbekende foto of van een onbekend persoon wordt geweigerd', async () => {
+  const foto = await verzoek('/api/fotos/999999/tags', {
+    method: 'POST', body: JSON.stringify({ persoon_id: persoonA.id }),
+  });
+  assert.strictEqual(foto.status, 404);
+  const persoon = await verzoek(`/api/fotos/${fotoId}/tags`, {
+    method: 'POST', body: JSON.stringify({ persoon_id: 999999 }),
+  });
+  assert.strictEqual(persoon.status, 404);
+});
+
+test('een tag verwijderen haalt hem bij de persoon weg', async () => {
+  const foto = await verzoek('/api/fotos/' + fotoId);
+  const tagId = foto.data.tags[0].id;
+  const r = await verzoek(`/api/fotos/${fotoId}/tags/${tagId}`, { method: 'DELETE' });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.data.tags.length, 0);
+  const detail = await verzoek('/api/personen/' + persoonA.id);
+  assert.strictEqual(detail.data.getagd_op.length, 0);
+});
+
+/* ---------------------------------------------------------------- drukwerk */
+
+test('de kwartierstaat komt als PDF met de vraag mee', async () => {
+  const r = await verzoek(`/api/pdf/kwartierstaat?persoon=${persoonA.id}&generaties=3&formaat=a4&stand=staand`);
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.headers.get('content-type'), 'application/pdf');
+  assert.match(r.headers.get('content-disposition') || '', /kwartierstaat-.*\.pdf/);
+  const tekst = typeof r.data === 'string' ? r.data : '';
+  const begin = tekst.slice(0, 8);
+  assert.ok(begin.startsWith('%PDF-1.'), 'geen PDF-kop: ' + JSON.stringify(begin));
+  assert.ok(tekst.includes('%%EOF'));
+  assert.ok(tekst.length > 1500, 'de PDF is verdacht klein');
+});
+
+test('een kwartierstaat voor een onbekende persoon geeft 404', async () => {
+  const r = await verzoek('/api/pdf/kwartierstaat?persoon=999999');
+  assert.strictEqual(r.status, 404);
+});
+
+test('het familieboek heeft meerdere pagina’s', async () => {
+  const r = await verzoek(`/api/pdf/boek?persoon=${persoonA.id}&generaties=3`);
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.headers.get('content-type'), 'application/pdf');
+  const tekst = typeof r.data === 'string' ? r.data : '';
+  const paginas = (tekst.match(/\/Type \/Page[^s]/g) || []).length;
+  assert.ok(paginas >= 3, 'verwacht minstens 3 pagina’s, kreeg ' + paginas);
+  assert.match(r.headers.get('content-disposition') || '', /familieboek-.*\.pdf/);
+});
+
+test('drukwerk wordt in het logboek gezet', async () => {
+  const r = await verzoek('/api/logboek?limit=50&actie=pdf');
+  assert.strictEqual(r.status, 200);
+  assert.ok(r.data.regels.length >= 2);
+});
+
+test('de PDF-opmaak rekent met echte tekstbreedtes', () => {
+  const { tekstBreedte } = require('../lib/pdf.js');
+  const { mooieDatum, jarenVan } = require('../lib/drukwerk.js');
+  assert.ok(tekstBreedte('Willem', 10) > tekstBreedte('ii', 10));
+  assert.ok(tekstBreedte('Willem', 20) > tekstBreedte('Willem', 10));
+  assert.strictEqual(mooieDatum('1831-03-14'), '14 maart 1831');
+  assert.strictEqual(mooieDatum('1831'), '1831');
+  assert.strictEqual(jarenVan({ geboortedatum: '1831-03-14', sterfdatum: '1899-02-02' }), '1831–1899');
+});
