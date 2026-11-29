@@ -1,8 +1,8 @@
 # 100 functies die je aan Werdens Stamboom kunt toevoegen
 
 Alles hieronder past bij wat er nu staat: één Node-proces met `node:sqlite`, geen npm, Nederlands, en
-alles wat wijzigt achter een account. ✓ = zit er al in. De letters zijn een ruwe schatting van de
-moeite: **S** = een middag, **M** = een paar dagen, **L** = een week of meer.
+alles wat wijzigt achter een account. De letters zijn een ruwe schatting van de moeite:
+**S** = een middag, **M** = een paar dagen, **L** = een week of meer.
 
 ## Stamboom en beeld
 
@@ -81,8 +81,6 @@ moeite: **S** = een middag, **M** = een paar dagen, **L** = een week of meer.
 
 ## Drukwerk en export
 
-61. ✓ **Kwartierstaat-poster (A3/A4)** — zit erin.
-62. ✓ **Familieboek (A4 PDF)** — zit erin.
 57. **Kwartierstaat in tekstvorm** (Kekulé-lijst) om te printen op A4. S
 58. **Familieboek met foto's per pagina** in plaats van cameeën bij lege foto's. M
 59. **Inhoudsopgave met paginanummers** (tweepassig opbouwen). S

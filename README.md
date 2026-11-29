@@ -65,6 +65,10 @@ een interactieve stamboom — met GEDCOM-import en -export, zodat je nergens vas
 
 Een rondleiding van een halve minuut: [`docs/video/werdens-stamboom-demo.mp4`](docs/video/werdens-stamboom-demo.mp4).
 
+Wat er nog bij kan: [100 functies](docs/100-functies.md), ook als PDF
+([`docs/100-functies.pdf`](docs/100-functies.pdf)) — gemaakt met dezelfde PDF-schrijver als het drukwerk,
+via `node scripts/maak-functies-pdf.js`.
+
 ## Accounts en rollen
 
 De eerste start maakt één account: `beheerder`, met het wachtwoord uit `ADMIN_PASSWORD` (of het
