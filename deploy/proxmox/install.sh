@@ -21,8 +21,10 @@ die(){ printf '\033[1;31m[fout]\033[0m %s\n' "$*" >&2; exit 1; }
 controleer_modules() {
   local map="$1" m
   [ -s "$map/server.js" ] || return 0
-  for m in $(grep -oE "require\('\./lib/[a-z]+\.js'\)" "$map/server.js" | sed "s#require('./##; s#')##" | sort -u); do
-    [ -s "$map/$m" ] || die "server.js vraagt om $m, maar dat bestand ontbreekt in de download."
+  # server.js schrijft require('./lib/update') zonder .js; beide vormen tellen.
+  for m in $(grep -oE "require\('\./lib/[a-z]+(\.js)?'\)" "$map/server.js" \
+      | sed "s#require('./##; s#')##; s#\.js\$##" | sort -u); do
+    [ -s "$map/$m.js" ] || die "server.js vraagt om $m.js, maar dat bestand ontbreekt in de download."
   done
 }
 
@@ -65,7 +67,7 @@ BRON="$(find "$TMP" -maxdepth 1 -mindepth 1 -type d | head -1)"
 log "Klaarzetten in $TARGET_DIR…"
 rm -rf "$TARGET_DIR"
 mkdir -p "$TARGET_DIR"
-for deel in server.js package.json public scripts deploy; do
+for deel in server.js package.json public scripts lib deploy; do
   [ -e "$BRON/$deel" ] || die "$deel ontbreekt in het archief."
   cp -a "$BRON/$deel" "$TARGET_DIR/"
 done

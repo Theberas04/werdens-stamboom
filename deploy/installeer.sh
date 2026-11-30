@@ -67,8 +67,9 @@ if [ "$(readlink -f "$BRON")" != "$(readlink -f "$MAP" 2>/dev/null || echo "$MAP
     cp -a "$BRON/$deel" "$MAP/"
   done
   # En meteen controleren of elke module die server.js vraagt is meegekomen.
-  for m in $(grep -oE "require\('\./lib/[a-z]+\.js'\)" "$MAP/server.js" | sed "s#require('./##; s#')##" | sort -u); do
-    [ -s "$MAP/$m" ] || die "$m ontbreekt na het kopiëren; de bron in $BRON is onvolledig."
+  for m in $(grep -oE "require\('\./lib/[a-z]+(\.js)?'\)" "$MAP/server.js" \
+      | sed "s#require('./##; s#')##; s#\.js\$##" | sort -u); do
+    [ -s "$MAP/$m.js" ] || die "$m.js ontbreekt na het kopiëren; de bron in $BRON is onvolledig."
   done
 fi
 mkdir -p "$MAP/data/media"
