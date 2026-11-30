@@ -19,7 +19,9 @@ if [ -n "$CTID" ]; then
   command -v pct >/dev/null || die "pct niet gevonden."
   log "Bestanden naar container $CTID kopiëren…"
   TAR="$(mktemp /tmp/stamboom-XXXXXX.tar.gz)"
-  tar -czf "$TAR" -C "$APP_DIR" server.js package.json deploy/installeer.sh public scripts
+  # Alles wat installeer.sh nodig heeft. `lib/` en `deploy/` horen erbij: zonder
+  # lib/ stopt de kopieerstap met "cannot stat lib".
+  tar -czf "$TAR" -C "$APP_DIR" server.js package.json public scripts lib deploy
   pct push "$CTID" "$TAR" /root/stamboom.tar.gz || die "Kopiëren mislukte."
   rm -f "$TAR"
   pct exec "$CTID" -- bash -c "mkdir -p /root/stamboom-bron && tar -xzf /root/stamboom.tar.gz -C /root/stamboom-bron"

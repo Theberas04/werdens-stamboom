@@ -59,9 +59,17 @@ log "Node $(node -v)"
 # ---------------------------------------------------------------- bestanden
 if [ "$(readlink -f "$BRON")" != "$(readlink -f "$MAP" 2>/dev/null || echo "$MAP")" ]; then
   mkdir -p "$MAP"
-  cp -a "$BRON/server.js" "$BRON/package.json" "$MAP/"
-  rm -rf "$MAP/public" "$MAP/scripts" "$MAP/deploy" "$MAP/lib"
-  cp -a "$BRON/public" "$BRON/scripts" "$BRON/deploy" "$BRON/lib" "$MAP/"
+  # Alleen kopiëren wat er echt is: een onvolledige bron mag geen halve
+  # installatie achterlaten met een onduidelijke cp-fout.
+  for deel in server.js package.json public scripts lib deploy; do
+    [ -e "$BRON/$deel" ] || continue
+    rm -rf "$MAP/$deel"
+    cp -a "$BRON/$deel" "$MAP/"
+  done
+  # En meteen controleren of elke module die server.js vraagt is meegekomen.
+  for m in $(grep -oE "require\('\./lib/[a-z]+\.js'\)" "$MAP/server.js" | sed "s#require('./##; s#')##" | sort -u); do
+    [ -s "$MAP/$m" ] || die "$m ontbreekt na het kopiëren; de bron in $BRON is onvolledig."
+  done
 fi
 mkdir -p "$MAP/data/media"
 id "$GEBRUIKER" >/dev/null 2>&1 || useradd --system --home "$MAP" --shell /usr/sbin/nologin "$GEBRUIKER"
