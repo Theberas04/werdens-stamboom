@@ -6,7 +6,7 @@ MAP="${MAP:-/opt/werdens-stamboom}"
 DIENST="${DIENST:-werdens-stamboom}"
 GEBRUIKER="${GEBRUIKER:-werdens}"
 POORT="${POORT:-80}"
-DEMO="${DEMO:-1}"
+DEMO="${DEMO:-0}"
 BRON="${BRON:-$(pwd)}"
 
 log(){ printf '\033[1;36m==>\033[0m %s\n' "$*"; }
@@ -126,12 +126,16 @@ systemctl daemon-reload || warn "daemon-reload mislukte; herstart de dienst hand
 systemctl enable "$DIENST" >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------- demo-data
+# Standaard geen voorbeeldboom: je begint met een lege stamboom. Wil je de
+# demo (familie Van Dalen) om mee te oefenen, installeer dan met DEMO=1.
 if [ "$DEMO" = "1" ]; then
   if [ ! -s "$MAP/data/stamboom.db" ]; then
     log "Demo-data plaatsen (familie Van Dalen)…"
     su -s /bin/sh "$GEBRUIKER" -c "cd $MAP && DATA_DIR=$MAP/data DB_PATH=$MAP/data/stamboom.db ADMIN_PASSWORD='$ADMIN_PW' node scripts/seed-demo.js --leeg" \
       || warn "Demo-data plaatsen mislukte; de app start met een lege database."
   fi
+else
+  log "Geen demo-data: je begint met een lege stamboom."
 fi
 
 systemctl restart "$DIENST"

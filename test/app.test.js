@@ -681,3 +681,62 @@ test('bijwerken: een git-checkout wordt geweigerd met uitleg', async () => {
 test('bijwerken: vergelijken en terugzetten werkt op een losse map', async () => {
   assert.strictEqual(updateLib.vergelijk('1.3.0', '1.2.9'), 1);
 });
+
+/* ------------------------------------------------------------ leegmaken */
+
+test('leegmaken: alleen met de juiste bevestiging en het juiste wachtwoord', async () => {
+  const zonder = await verzoek('/api/leegmaken', { method: 'POST', body: JSON.stringify({}) });
+  assert.strictEqual(zonder.status, 400);
+
+  const half = await verzoek('/api/leegmaken', { method: 'POST', body: JSON.stringify({ bevestig: 'LEEGMAKEN' }) });
+  assert.strictEqual(half.status, 403);
+
+  const fout = await verzoek('/api/leegmaken', {
+    method: 'POST', body: JSON.stringify({ bevestig: 'LEEGMAKEN', wachtwoord: 'verkeerd' }),
+  });
+  assert.strictEqual(fout.status, 403);
+});
+
+test('leegmaken: een kijker mag het niet', async () => {
+  const kijker = await inloggenAls('kijker-onderzoek', 'kijkmaar123');
+  const r = await als(kijker.koekje)('/api/leegmaken', {
+    method: 'POST', body: JSON.stringify({ bevestig: 'LEEGMAKEN', wachtwoord: 'kijkmaar123' }),
+  });
+  assert.strictEqual(r.status, 403);
+});
+
+test('leegmaken: alles weg, accounts en logboek blijven', async () => {
+  const voor = await verzoek('/api/overzicht');
+  assert.ok(voor.data.totaal > 0);
+
+  const r = await verzoek('/api/leegmaken', {
+    method: 'POST', body: JSON.stringify({ bevestig: 'leegmaken', wachtwoord: 'testwachtwoord123' }),
+  });
+  assert.strictEqual(r.status, 200);
+  assert.ok(r.data.verwijderd.personen > 0);
+  assert.ok(r.data.verwijderd.fotos > 0);
+
+  const na = await verzoek('/api/overzicht');
+  assert.strictEqual(na.data.totaal, 0);
+  assert.strictEqual(na.data.fotos, 0);
+
+  const personen = await verzoek('/api/personen?limit=10');
+  assert.strictEqual(personen.data.personen.length, 0);
+
+  // Jezelf niet buitensluiten: account en instellingen staan er nog.
+  const gebruikers = await verzoek('/api/gebruikers');
+  assert.strictEqual(gebruikers.status, 200);
+  assert.ok(gebruikers.data.gebruikers.length >= 2);
+
+  const log = await verzoek('/api/logboek?limit=20&actie=leegmaken');
+  assert.ok(log.data.regels.some((x) => x.actie === 'leegmaken'));
+});
+
+test('leegmaken: een lege stamboom accepteren en weer opbouwen', async () => {
+  const r = await verzoek('/api/personen', {
+    method: 'POST', body: JSON.stringify({ voornamen: 'Eerste', achternaam: 'Persoon', geslacht: 'm' }),
+  });
+  assert.strictEqual(r.status, 201);
+  const o = await verzoek('/api/overzicht');
+  assert.strictEqual(o.data.totaal, 1);
+});

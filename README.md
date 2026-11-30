@@ -62,6 +62,7 @@ een interactieve stamboom — met GEDCOM-import en -export, zodat je nergens vas
 | Familieboek (PDF) | |
 |---|---|
 | ![Familieboek](docs/img/familieboek-pagina.png) | ![Onderzoek in archieven](docs/img/onderzoek-desktop.png) |
+| ![Gevarenzone](docs/img/gevarenzone-desktop.png) | ![Lege start](docs/img/vers-overzicht.png) |
 
 | Mobiel: overzicht | Mobiel: persoon |
 |---|---|
@@ -137,6 +138,19 @@ In de demo is één persoon niet fictief: **Aalbert Willem van Dalen** († 27 j
 komt uit een echte akte van het Stadsarchief Rotterdam. Open hem en druk op *Zoek in archieven* om te
 zien hoe de app diezelfde akte terugvindt — 100%, met de bron erbij.
 
+## Verwijderen
+
+Als beheerder kun je alles wat je hebt aangemaakt ook weer weghalen:
+
+- **Per stuk** — een persoon (met zijn relaties, gebeurtenissen en foto's), een relatie, een gebeurtenis,
+  een bron of een foto.
+- **Alles in één keer** — **Beheer → Gevarenzone**. Je typt `LEEGMAKEN` en je wachtwoord, en daarna zijn
+  alle personen, relaties, gebeurtenissen, bronnen en foto's weg (de fotobestanden ook van schijf). Je
+  account, de instellingen en het logboek blijven staan, zodat je er niet zelf buiten komt te staan. De
+  actie zelf wordt in het logboek vastgelegd.
+- **Eerst een uitweg** — in dezelfde kaart staat *Eerst exporteren (GEDCOM)*, zodat je altijd een kopie
+  hebt voordat je iets weggooit. Wat je weggooit is niet terug te halen; er is geen prullenbak.
+
 ## Bijwerken vanuit de app
 
 In **Beheer → Bijwerken** staat welke versie er draait, welke op GitHub klaarstaat, en één knop om bij te
@@ -176,10 +190,11 @@ Eerst alleen ophalen en controleren wat er komt, zonder iets aan te maken:
 FETCH_ONLY=1 bash <(curl -fsSL https://raw.githubusercontent.com/Theberas04/werdens-stamboom/refs/heads/main/deploy/proxmox/install.sh)
 ```
 
-Eigen keuzes (id, vast IP, resources, lege start):
+Standaard begin je met een lege stamboom. Eigen keuzes (id, vast IP, resources, of juist de
+voorbeeld-familie om mee te oefenen):
 
 ```bash
-CTID=140 STATIC_IP=192.168.1.140/24 GATEWAY=192.168.1.1 CORES=2 MEMORY=1024 DEMO=0 \
+CTID=140 STATIC_IP=192.168.1.140/24 GATEWAY=192.168.1.1 CORES=2 MEMORY=1024 DEMO=1 \
   bash <(curl -fsSL https://raw.githubusercontent.com/Theberas04/werdens-stamboom/refs/heads/main/deploy/proxmox/install.sh)
 ```
 
@@ -266,7 +281,7 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
 
 - Standaard staat **alles achter de login**, inclusief de foto's: een stamboom bevat gegevens van
   levende mensen. `OPENBAAR=1` maakt lezen openbaar (bedoeld voor een besloten netwerk).
-- Foto's en de database staan in `data/`; de repository bevat alleen fictieve demo-data.
+- Foto's en de database staan in `data/`; de repository bevat alleen de fictieve demo-data van `scripts/seed-demo.js`.
 - De demo-familie Van Dalen is verzonnen; de portretten zijn getekende cameeën, geen echte mensen.
 - Geen externe diensten, geen telemetrie, geen API-sleutels nodig.
 

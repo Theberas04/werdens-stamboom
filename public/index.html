@@ -172,6 +172,10 @@ textarea{min-height:90px;resize:vertical}
 .tl-tekst{font-size:.85rem;color:var(--zacht)}
 .tl-bron{font-size:.74rem;color:var(--zacht);font-style:italic;margin-top:2px}
 /* galerij */
+.knop-gevaar{background:#b42318;border-color:#b42318;color:#fff}
+.knop-gevaar:hover{background:#971a11}
+.kaart-gevaar{border-color:#f0cdc8;background:linear-gradient(180deg,#fff,#fff8f7)}
+.gevaar-rij{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
 .vondst-lijst{display:grid;gap:10px}
 .vondst{border:1px solid var(--lijn);border-radius:12px;padding:12px 14px;background:#fff}
 .vondst-kop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -512,7 +516,7 @@ async function toonOverzicht() {
     </div>
   </section>` : ''}
 
-  <div class="raster twee">
+  ${o.totaal ? `<div class="raster twee">
     <div>
       <div class="sectie-kop"><h2>Recent toegevoegd</h2><a class="klein" href="#personen">Alles bekijken →</a></div>
       <div class="lijst">${o.recent.map(persoonKaart).join('')}</div>
@@ -532,13 +536,12 @@ async function toonOverzicht() {
         <div class="chips">${o.plaatsen.map((p) => `<span class="chip zacht">${esc(p.plaats)} · ${p.n}</span>`).join('') || '<span class="klein">—</span>'}</div>
       </div>
     </div>
-  </div>
+  </div>` : ''}
 
-  <section class="sectie">
+  ${o.wortels.length ? `<section class="sectie">
     <div class="sectie-kop"><h2>Begin bij een stamouder</h2><span class="klein">De oudste generaties met nakomelingen</span></div>
-    <div class="raster kaarten">${o.wortels.map((p) => `<div class="kaart" style="padding:0">${persoonKaart(p)}</div>`).join('') ||
-      '<p class="klein">Nog geen stamouders gevonden.</p>'}</div>
-  </section>`;
+    <div class="raster kaarten">${o.wortels.map((p) => `<div class="kaart" style="padding:0">${persoonKaart(p)}</div>`).join('')}</div>
+  </section>` : ''}`;
   koppelZoek('zoek-overzicht');
 }
 
@@ -1112,6 +1115,7 @@ const ACTIE_LABELS = {
   'onderzoek-gezocht': 'In archieven gezocht', 'onderzoek-overnemen': 'Vondst overgenomen',
   'onderzoek-negeren': 'Vondst genegeerd',
   update: 'Bijgewerkt', 'update-mislukt': 'Bijwerken mislukt', 'update-terug': 'Teruggezet',
+  leegmaken: 'Stamboom leeggemaakt', 'leegmaken-mislukt': 'Leegmaken mislukt',
 };
 const rolKort = { beheerder: 'Beheerder', bijdrager: 'Bijdrager', kijker: 'Kijker' };
 
@@ -1221,7 +1225,7 @@ async function toonBeheer() {
   }
   app.innerHTML = `
   <div class="kop-rij"><div><h1>Beheer</h1><p>Voeg personen, relaties, bronnen en foto's toe. Alles wat wijzigt staat in het logboek.</p></div></div>
-  <div class="beheer-grid">${drukwerkHtml()}${bijwerkenHtml()}
+  <div class="beheer-grid">${drukwerkHtml()}${bijwerkenHtml()}${gevaarHtml()}
 
     <section class="kaart" id="paneel-persoon">
       <div class="kaart-kop"><h2 id="persoon-titel">Nieuwe persoon</h2>
@@ -1360,6 +1364,7 @@ async function toonBeheer() {
   koppelDrukwerk();
   koppelMijnWachtwoord();
   koppelBijwerken();
+  koppelGevaar();
   if (ik.mag_beheren) {
     koppelGebruikers();
     laadLogboek();
@@ -1725,6 +1730,69 @@ async function laadGebruikers() {
         laadGebruikers();
       } catch (e) { meld(e.message, 'fout'); }
     });
+  });
+}
+
+function gevaarHtml() {
+  return `<section class="kaart kaart-gevaar" id="kaart-gevaar">
+    <div class="kaart-kop"><h2>Gevarenzone</h2><span class="klein">alleen beheerder</span></div>
+    <p class="klein" style="max-width:66ch;margin:0 0 12px">Hiermee verwijder je <strong>alles uit de stamboom</strong>:
+      personen, relaties, gebeurtenissen, bronnen en foto's. Je account, de instellingen en het logboek blijven staan,
+      zodat je er niet zelf buiten komt te staan. Dit is niet terug te draaien.</p>
+    <div class="knoppenrij" style="margin-bottom:12px">
+      <a class="knop knop-stil knop-klein" href="/api/gedcom" download>Eerst exporteren (GEDCOM)</a>
+    </div>
+    <div class="gevaar-rij">
+      <div class="veld"><label for="gevaar-bevestig">Typ LEEGMAKEN</label>
+        <input type="text" id="gevaar-bevestig" autocomplete="off" spellcheck="false" placeholder="LEEGMAKEN"></div>
+      <div class="veld"><label for="gevaar-wachtwoord">Je wachtwoord</label>
+        <input type="password" id="gevaar-wachtwoord" autocomplete="current-password"></div>
+    </div>
+    <div class="knoppenrij" style="margin-top:12px">
+      <button class="knop knop-gevaar" id="knop-leegmaken" disabled>Alles verwijderen</button>
+    </div>
+    <p class="klein" id="gevaar-status" style="margin:10px 0 0">De knop wordt pas actief als je LEEGMAKEN typt.</p>
+  </section>`;
+}
+
+function koppelGevaar() {
+  const bevestig = document.getElementById('gevaar-bevestig');
+  const wachtwoord = document.getElementById('gevaar-wachtwoord');
+  const knop = document.getElementById('knop-leegmaken');
+  const status = document.getElementById('gevaar-status');
+  if (!bevestig || !knop) return;
+
+  const keur = () => {
+    const goed = bevestig.value.trim().toUpperCase() === 'LEEGMAKEN' && wachtwoord.value.length > 0;
+    knop.disabled = !goed;
+    return goed;
+  };
+  bevestig.addEventListener('input', keur);
+  wachtwoord.addEventListener('input', keur);
+
+  knop.addEventListener('click', async () => {
+    if (!keur()) return;
+    if (!confirm('Weet je het zeker? Alle personen, relaties, gebeurtenissen, bronnen en foto\'s verdwijnen. Dit kan niet terug.')) return;
+    knop.disabled = true;
+    knop.textContent = 'Bezig…';
+    try {
+      const r = await api('/api/leegmaken', {
+        method: 'POST',
+        body: JSON.stringify({ bevestig: bevestig.value.trim(), wachtwoord: wachtwoord.value }),
+      });
+      const v = r.verwijderd || {};
+      meld(`Leeggemaakt: ${v.personen || 0} personen, ${v.fotos || 0} foto's en alle relaties en bronnen.`, 'goed');
+      bevestig.value = '';
+      wachtwoord.value = '';
+      staat.overzicht = null;
+      staat.personenLijst = null;
+      knop.textContent = 'Alles verwijderd';
+      status.textContent = 'De stamboom is leeg. Voeg via Personen je eerste persoon toe.';
+    } catch (e) {
+      meld(e.message || 'Leegmaken mislukte.', 'fout');
+      knop.disabled = false;
+      knop.textContent = 'Alles verwijderen';
+    }
   });
 }
 

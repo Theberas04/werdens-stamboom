@@ -13,8 +13,9 @@ FETCH_ONLY=1 bash <(curl -fsSL https://raw.githubusercontent.com/Theberas04/werd
 ```
 
 Het script maakt een unprivileged Debian-container (1 core, 512 MB, 4 GB schijf), installeert
-Node 22, zet de app in `/opt/werdens-stamboom` als systemd-dienst `werdens-stamboom`, plaatst de
-demo-familie en print het adres en het wachtwoord.
+Node 22, zet de app in `/opt/werdens-stamboom` als systemd-dienst `werdens-stamboom` en print het adres
+en het wachtwoord. Je begint met een **lege stamboom**; wil je de voorbeeld-familie Van Dalen om mee te
+oefenen, installeer dan met `DEMO=1`.
 
 ## Eigen keuzes meegeven
 
@@ -31,7 +32,7 @@ CTID=140 STATIC_IP=192.168.1.140/24 GATEWAY=192.168.1.1 CORES=2 MEMORY=1024 \
 | `CORES` / `MEMORY` / `DISK` | 1 / 512 / 4 | resources |
 | `DEBIAN_MAJOR` | past bij je Proxmox | 12 of 13 |
 | `OPSLAG` / `SJABLOON_OPSLAG` | automatisch | opslagnaam voor schijf en sjabloon |
-| `DEMO` | `1` | `0` = meteen leeg beginnen |
+| `DEMO` | `0` | `1` = de voorbeeld-familie Van Dalen meestarten |
 
 ## Beheer
 

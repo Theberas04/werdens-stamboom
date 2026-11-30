@@ -1302,6 +1302,38 @@ async function api(req, res, pad, methode, url, s, ip = '') {
     return json(res, 200, { ok: true });
   }
 
+  /* ---- alles leegmaken (alleen beheerder, met wachtwoord) ---- */
+  if (pad === '/api/leegmaken' && methode === 'POST') {
+    const nee = eisBeheerder(res, s);
+    if (nee) return nee;
+    const body = await leesBody(req, 4096);
+    if (String(body.bevestig || '').trim().toUpperCase() !== 'LEEGMAKEN') {
+      return fout(res, 400, 'Typ LEEGMAKEN om te bevestigen.');
+    }
+    const gebruiker = s.gebruiker_id
+      ? db.prepare('SELECT * FROM gebruikers WHERE id = ?').get(s.gebruiker_id)
+      : null;
+    const huidig = gebruiker ? gebruiker.wachtwoord_hash : sleutel('admin_hash');
+    if (!checkWachtwoord(body.wachtwoord || '', huidig)) {
+      logActie(s, 'leegmaken-mislukt', '', 'onjuist wachtwoord', ip);
+      return fout(res, 403, 'Het wachtwoord klopt niet.');
+    }
+    const tel = (tabel) => db.prepare(`SELECT COUNT(*) AS n FROM ${tabel}`).get().n;
+    const voor = {
+      personen: tel('personen'), relaties: tel('relaties'), gebeurtenissen: tel('gebeurtenissen'),
+      bronnen: tel('bronnen'), fotos: tel('fotos'),
+    };
+    // Eerst de foto's van schijf, dan de rijen: anders raak je de bestandsnamen kwijt.
+    for (const f of db.prepare('SELECT bestand FROM fotos').all()) {
+      try { fs.unlinkSync(path.join(MEDIA, f.bestand)); } catch { /* al weg */ }
+    }
+    db.exec('DELETE FROM foto_personen; DELETE FROM fotos; DELETE FROM gebeurtenissen; DELETE FROM relaties; DELETE FROM bronnen; DELETE FROM personen;');
+    // Accounts, instellingen en het logboek blijven staan: anders sluit je jezelf buiten.
+    logActie(s, 'leegmaken', `${voor.personen} personen`,
+      `${voor.relaties} relaties, ${voor.gebeurtenissen} gebeurtenissen, ${voor.bronnen} bronnen, ${voor.fotos} foto's`, ip);
+    return json(res, 200, { ok: true, verwijderd: voor });
+  }
+
   /* ---- zelf bijwerken ---- */
   if (pad === '/api/update' && methode === 'GET') {
     const nee = eisBeheerder(res, s);
