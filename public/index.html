@@ -176,6 +176,16 @@ textarea{min-height:90px;resize:vertical}
 .knop-gevaar:hover{background:#971a11}
 .kaart-gevaar{border-color:#f0cdc8;background:linear-gradient(180deg,#fff,#fff8f7)}
 .gevaar-rij{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.kwartier-lijst{padding:18px 20px 26px}
+.kw-laag{margin:0 0 18px;padding:0 0 14px;border-bottom:1px solid var(--lijn)}
+.kw-laag:last-child{border-bottom:0}
+.kw-kop{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+.kw-kop h3{margin:0;font-size:.92rem;letter-spacing:.01em}
+.kw-rijen{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:4px 22px}
+.kw-rijen li{display:flex;align-items:baseline;gap:9px;padding:3px 0;min-width:0}
+.kw-num{font-variant-numeric:tabular-nums;font-size:.72rem;color:var(--accent);font-weight:700;min-width:2.3em;text-align:right}
+.kw-rijen a{font-size:.88rem;font-weight:550}
+.kw-rijen .klein{white-space:nowrap}
 .vondst-lijst{display:grid;gap:10px}
 .vondst{border:1px solid var(--lijn);border-radius:12px;padding:12px 14px;background:#fff}
 .vondst-kop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -200,6 +210,7 @@ textarea{min-height:90px;resize:vertical}
 .boom-vlak{position:relative;background:
   radial-gradient(circle at 1px 1px, #dbe7f4 1px, transparent 0) 0 0/22px 22px, #fbfdff;
   border:1px solid var(--lijn);border-radius:var(--radius);overflow:hidden;height:min(66vh,600px);touch-action:none}
+.boom-vlak.lijst{height:auto;overflow:visible;touch-action:auto}
 .boom-vlak svg{display:block;width:100%;height:100%;cursor:grab}
 .boom-vlak svg.slepen{cursor:grabbing}
 .boom-knoppen{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px;z-index:5}
@@ -301,7 +312,7 @@ const staat = {
   ik: null,
   overzicht: null,
   personen: { q: '', geslacht: '', levend: '', sorteer: 'naam', totaal: 0, lijst: [] },
-  boom: { id: null, richting: 'voorouders', generaties: 4 },
+  boom: { id: null, richting: 'voorouders', generaties: 4, weergave: 'boom' },
   personenLijst: [],
 };
 
@@ -848,7 +859,15 @@ async function toonStamboom(id) {
         <button data-richting="nakomelingen" class="${staat.boom.richting === 'nakomelingen' ? 'actief' : ''}">Nakomelingen</button>
       </div></div>
     <div class="veld"><label for="boom-generaties">Generaties</label>
-      <select id="boom-generaties">${[2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === staat.boom.generaties ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <select id="boom-generaties">
+        ${[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<option value="${n}" ${n === staat.boom.generaties ? 'selected' : ''}>${n}</option>`).join('')}
+        <option value="0" ${staat.boom.generaties === 0 ? 'selected' : ''}>Alles</option>
+      </select></div>
+    ${staat.boom.richting === 'voorouders' ? `<div class="veld"><label for="boom-weergave">Weergave</label>
+      <select id="boom-weergave">
+        <option value="boom" ${staat.boom.weergave !== 'lijst' ? 'selected' : ''}>Boom</option>
+        <option value="lijst" ${staat.boom.weergave === 'lijst' ? 'selected' : ''}>Lijst per generatie</option>
+      </select></div>` : ''}
   </div>
   <div class="boom-vlak" id="boom-vlak">
     <p class="laad" style="padding:20px">Stamboom tekenen…</p>
@@ -865,8 +884,17 @@ async function toonStamboom(id) {
   });
   document.getElementById('boom-generaties').addEventListener('change', (e) => {
     staat.boom.generaties = Number(e.target.value);
+    // Veel generaties in een boom wordt een postzegel; de lijst blijft leesbaar.
+    if (staat.boom.generaties === 0 || staat.boom.generaties > 8) staat.boom.weergave = 'lijst';
     tekenBoom();
   });
+  const weergaveKeuze = document.getElementById('boom-weergave');
+  if (weergaveKeuze) {
+    weergaveKeuze.addEventListener('change', (e) => {
+      staat.boom.weergave = e.target.value;
+      tekenBoom();
+    });
+  }
   document.getElementById('boom-richting').addEventListener('click', (e) => {
     const knop = e.target.closest('[data-richting]');
     if (!knop) return;
@@ -897,11 +925,58 @@ function onbekendVak(x, y, w = BOX_W, h = BOX_H) {
   </g>`;
 }
 
+const KW_NAMEN = ['Proband', 'Ouders', 'Grootouders', 'Overgrootouders', 'Betovergrootouders',
+  'Oudovergrootouders', 'Aartsgrootouders', 'Achtergrootouders'];
+
+/** Kwartierstaat als lijst: leesbaar tot twintig generaties, waar een boom dichtslibt. */
+function kwartierLijst(d) {
+  const lagen = d.lagen || [];
+  if (!lagen.length || !lagen[0][0]) return '<p class="laad" style="padding:20px">Deze persoon is niet gevonden.</p>';
+  const delen = lagen.map((laag, g) => {
+    const totaal = 2 ** g;
+    const gevonden = laag.filter(Boolean).length;
+    const rijen = laag.map((p, i) => {
+      if (!p) return '';
+      const kek = totaal + i;
+      const onder = [p.leven, p.geboorteplaats].filter(Boolean).join(' · ');
+      return `<li><span class="kw-num">${kek}</span>
+        <a href="#persoon/${p.id}">${esc(p.volledig || p.naam)}</a>
+        ${onder ? `<span class="klein">${esc(onder)}</span>` : ''}</li>`;
+    }).filter(Boolean).join('');
+    const kop = g === 0 ? KW_NAMEN[0] : (KW_NAMEN[g] ? `${KW_NAMEN[g]}` : `Generatie ${g + 1}`);
+    return `<section class="kw-laag">
+      <div class="kw-kop">
+        <h3>${esc(kop)}</h3>
+        <span class="klein">${gevonden} van ${totaal}${totaal > gevonden ? ' · ' + (totaal - gevonden) + ' nog onbekend' : ''}</span>
+      </div>
+      ${rijen ? `<ol class="kw-rijen">${rijen}</ol>` : '<p class="klein">Nog niemand in deze generatie.</p>'}
+    </section>`;
+  }).join('');
+  const diepte = lagen.length;
+  return `<div class="kwartier-lijst">
+    <p class="klein" style="margin:0 0 12px">${diepte} generatie${diepte === 1 ? '' : 's'} · Kekulé-nummering:
+      vader is het dubbele, moeder het dubbele plus één.</p>
+    ${delen}
+  </div>`;
+}
+
 async function tekenBoom() {
   const vlak = document.getElementById('boom-vlak');
   if (!vlak) return;
   const { id, richting, generaties } = staat.boom;
   const d = await api(`/api/stamboom?persoon=${id}&richting=${richting}&generaties=${generaties}`);
+
+  if (richting === 'voorouders' && staat.boom.weergave === 'lijst') {
+    vlak.classList.add('lijst');
+    vlak.querySelectorAll('svg, .laad, .kwartier-lijst').forEach((el) => el.remove());
+    vlak.insertAdjacentHTML('afterbegin', kwartierLijst(d));
+    document.querySelectorAll('.boom-knoppen, .legenda').forEach((k) => { k.style.display = 'none'; });
+    return;
+  }
+  vlak.classList.remove('lijst');
+  document.querySelectorAll('.boom-knoppen, .legenda').forEach((k) => { k.style.display = ''; });
+  vlak.querySelectorAll('.kwartier-lijst').forEach((el) => el.remove());
+
   let svg = '';
   let breedte = 0, hoogte = 0;
   let anker = null;

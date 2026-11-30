@@ -377,6 +377,13 @@ function voorouders(rootId, generaties) {
   return rijen.map((laag) => laag.map((p) => (p ? KORT(p) : null)));
 }
 
+/** Laat lege generaties aan het eind weg: 'alles' mag geen 40 lege kolommen opleveren. */
+function trimLagen(lagen) {
+  const uit = lagen.slice();
+  while (uit.length > 1 && uit[uit.length - 1].every((p) => !p)) uit.pop();
+  return uit;
+}
+
 /** Nakomelingen als boom met partners, diep genoeg voor het gevraagde aantal generaties. */
 function nakomelingen(rootId, generaties) {
   const gezien = new Set();
@@ -994,11 +1001,16 @@ async function api(req, res, pad, methode, url, s, ip = '') {
     if (!id) return fout(res, 400, 'Geef een persoon op');
     if (!persoon(id)) return fout(res, 404, 'Persoon niet gevonden');
     const richting = url.searchParams.get('richting') === 'nakomelingen' ? 'nakomelingen' : 'voorouders';
-    const generaties = Math.min(8, Math.max(2, heel(url.searchParams.get('generaties')) || 4));
+    // 2 tot 40 generaties; 'alles' of 0 betekent: zo diep als de gegevens gaan.
+    const ruw = String(url.searchParams.get('generaties') || '').toLowerCase();
+    const gevraagd = ruw === 'alles' ? 0 : heel(ruw);
+    const generaties = ruw === 'alles' || gevraagd === 0
+      ? 40
+      : Math.min(40, Math.max(2, gevraagd || 4));
     const wortel = persoon(id);
     return json(res, 200, {
       richting, generaties, wortel: KORT(wortel),
-      lagen: richting === 'voorouders' ? voorouders(id, generaties) : null,
+      lagen: richting === 'voorouders' ? trimLagen(voorouders(id, generaties)) : null,
       boom: richting === 'nakomelingen' ? nakomelingen(id, generaties) : null,
     });
   }
@@ -1026,7 +1038,7 @@ async function api(req, res, pad, methode, url, s, ip = '') {
     const q = url.searchParams;
     const id = heel(q.get('persoon')) || middenPersoon();
     if (!id || !persoon(id)) return fout(res, 404, 'Persoon niet gevonden');
-    const generaties = Math.min(6, Math.max(2, heel(q.get('generaties')) || 4));
+    const generaties = Math.min(8, Math.max(2, heel(q.get('generaties')) || 4));
     const formaat = ['a3', 'a4', 'a5'].includes(String(q.get('formaat'))) ? String(q.get('formaat')) : 'a3';
     const stand = q.get('stand') === 'staand' ? 'staand' : 'liggend';
     const pdf = drukwerk.kwartierstaat(drukFuncs, { persoonId: id, generaties, formaat, stand });
@@ -1038,7 +1050,7 @@ async function api(req, res, pad, methode, url, s, ip = '') {
     const q = url.searchParams;
     const id = heel(q.get('persoon')) || middenPersoon();
     if (!id || !persoon(id)) return fout(res, 404, 'Persoon niet gevonden');
-    const generaties = Math.min(6, Math.max(2, heel(q.get('generaties')) || 3));
+    const generaties = Math.min(10, Math.max(2, heel(q.get('generaties')) || 3));
     const pdf = drukwerk.boek(drukFuncs, { persoonId: id, generaties, fotos: q.get('fotos') !== '0' });
     const buffer = pdf.eindig();
     logActie(s, 'pdf-boek', persoon(id).naam, `${generaties} generaties, ${pdf.paginas.length} pagina's`, ip);

@@ -14,7 +14,9 @@ een interactieve stamboom — met GEDCOM-import en -export, zodat je nergens vas
 ## Wat het doet
 
 - **Stamboom** — voorouders (klassieke kwartierstaat met generatielabels) en nakomelingen (boom met
-  partners), slepen en zoomen, klik op een persoon voor het profiel.
+  partners), slepen en zoomen, klik op een persoon voor het profiel. Tot **tien generaties**, of
+  *Alles* (zo diep als je gegevens gaan); boven de acht schakelt hij zelf over op de **lijstweergave**:
+  de kwartierstaat per generatie met Kekulé-nummers, die ook bij twintig generaties leesbaar blijft.
 - **Personen** — zoeken op naam, plaats, beroep of iets uit de biografie; filters op geslacht en
   levend/overleden.
 - **Persoonspagina** — portret, biografie, levensloop op een tijdlijn (geboorte, beroep, huwelijk,
@@ -62,7 +64,7 @@ een interactieve stamboom — met GEDCOM-import en -export, zodat je nergens vas
 | Familieboek (PDF) | |
 |---|---|
 | ![Familieboek](docs/img/familieboek-pagina.png) | ![Onderzoek in archieven](docs/img/onderzoek-desktop.png) |
-| ![Gevarenzone](docs/img/gevarenzone-desktop.png) | ![Lege start](docs/img/vers-overzicht.png) |
+| ![Gevarenzone](docs/img/gevarenzone-desktop.png) | ![Kwartierstaat als lijst](docs/img/kwartierstaat-lijst.png) |
 
 | Mobiel: overzicht | Mobiel: persoon |
 |---|---|

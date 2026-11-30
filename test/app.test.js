@@ -682,6 +682,47 @@ test('bijwerken: vergelijken en terugzetten werkt op een losse map', async () =>
   assert.strictEqual(updateLib.vergelijk('1.3.0', '1.2.9'), 1);
 });
 
+/* ------------------------------------------------------ diepe voorouders */
+
+test('stamboom: meer generaties dan vroeger, en alles', async () => {
+  // Een rechte lijn van tien generaties opbouwen: kind → vader → vader → …
+  let kind = null;
+  let jongste = null;
+  for (let i = 0; i < 10; i++) {
+    const r = await verzoek('/api/personen', {
+      method: 'POST',
+      body: JSON.stringify({
+        voornamen: `Generatie${i}`, achternaam: 'Diep', geslacht: 'm',
+        geboortedatum: `${1900 + i * 25}-01-01`,
+      }),
+    });
+    assert.strictEqual(r.status, 201);
+    const id = r.data.id || r.data.persoon.id;
+    if (!jongste) jongste = id;
+    if (kind) {
+      const rel = await verzoek('/api/relaties', {
+        method: 'POST', body: JSON.stringify({ soort: 'ouder', persoon_a: kind, persoon_b: id, rol: 'vader' }),
+      });
+      assert.ok(rel.status === 201 || rel.status === 200, 'relatie: ' + rel.status);
+    }
+    kind = id;
+  }
+
+  const diep = await verzoek(`/api/stamboom?persoon=${jongste}&richting=voorouders&generaties=alles`);
+  assert.strictEqual(diep.status, 200);
+  assert.ok(diep.data.lagen.length >= 9, 'verwacht minstens 9 generaties, kreeg ' + diep.data.lagen.length);
+  // Geen lege staart: de laatste laag heeft iemand.
+  const laatste = diep.data.lagen[diep.data.lagen.length - 1];
+  assert.ok(laatste.some(Boolean));
+
+  const kort = await verzoek(`/api/stamboom?persoon=${jongste}&richting=voorouders&generaties=3`);
+  assert.strictEqual(kort.data.lagen.length, 3);
+
+  const teveel = await verzoek(`/api/stamboom?persoon=${jongste}&richting=voorouders&generaties=999`);
+  assert.strictEqual(teveel.status, 200);
+  assert.ok(teveel.data.lagen.length <= 40);
+});
+
 /* ------------------------------------------------------------ leegmaken */
 
 test('leegmaken: alleen met de juiste bevestiging en het juiste wachtwoord', async () => {
