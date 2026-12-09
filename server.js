@@ -1019,7 +1019,7 @@ function importeerGedcom(tekst) {
     return null;
   };
   /** Vult alleen wat leeg is; nooit bestaande inhoud overschrijven. */
-  const vulAan = (persoonId, waarden, { vervangVoornamen = '' } = {}) => {
+  const vulAan = (persoonId, waarden, { vervangVoornamen = null } = {}) => {
     const kolommen = [];
     const waardenLijst = [];
     for (const [k, v] of Object.entries(waarden)) {
@@ -1029,7 +1029,7 @@ function importeerGedcom(tekst) {
       kolommen.push(`${k} = ?`);
       waardenLijst.push(v);
     }
-    if (vervangVoornamen) {
+    if (vervangVoornamen !== null) {
       kolommen.push('voornamen = ?');
       waardenLijst.push(vervangVoornamen);
     }
@@ -1071,8 +1071,7 @@ function importeerGedcom(tekst) {
     const beschadigd = zoekBeschadigd(voornamen, achter, geboorte);
     if (beschadigd) {
       nieuweIds.set(kenteken, beschadigd.id);
-      const voller = voornamen && zonderSpaties(voornamen) !== zonderSpaties(beschadigd.voornamen)
-        ? voornamen : '';
+      const voller = zonderSpaties(voornamen) !== zonderSpaties(beschadigd.voornamen) ? voornamen : null;
       if (vulAan(beschadigd.id, waarden, { vervangVoornamen: voller })) bijgewerkt += 1;
       bewaarGebeurtenissen(beschadigd.id, p.gebeurtenissen);
       continue;
