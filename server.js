@@ -106,6 +106,19 @@ CREATE TABLE IF NOT EXISTS ai_gebruik (
   kosten REAL NOT NULL DEFAULT 0,
   persoon_id INTEGER
 );
+CREATE TABLE IF NOT EXISTS ai_vondsten (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tijd TEXT NOT NULL DEFAULT '',
+  persoon_id INTEGER,
+  soort TEXT NOT NULL DEFAULT '',          -- plan | akte | oordeel
+  titel TEXT NOT NULL DEFAULT '',
+  samenvatting TEXT NOT NULL DEFAULT '',
+  bron_url TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'nieuw',    -- nieuw | bekeken | overgenomen | genegeerd
+  gebruiker TEXT NOT NULL DEFAULT '',
+  data TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_ai_vondsten_persoon ON ai_vondsten(persoon_id, soort, tijd);
 CREATE TABLE IF NOT EXISTS gebruikers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   naam TEXT NOT NULL,
@@ -206,6 +219,155 @@ function aiStatus() {
     vandaag: aiVandaag(),
     totaal: aiTotaal(),
   };
+}
+
+/* --------------------------------------------- AI-vondsten en rondes */
+
+const VONDST_STATUSSEN = ['nieuw', 'bekeken', 'overgenomen', 'genegeerd'];
+
+function bewaarVondst({ persoonId = null, soort = '', titel = '', samenvatting = '', bronUrl = '', data = null, gebruiker = '' } = {}) {
+  const json = data ? JSON.stringify(data).slice(0, 40000) : '';
+  const r = db.prepare(`INSERT INTO ai_vondsten (tijd, persoon_id, soort, titel, samenvatting, bron_url, status, gebruiker, data)
+    VALUES (?,?,?,?,?,?,?,?,?)`).run(nu(), persoonId ? heel(persoonId) : null, schoon(soort, 20),
+    schoon(titel, 200), schoon(samenvatting, 1500), schoon(bronUrl, 500), 'nieuw', schoon(gebruiker, 80), json);
+  return Number(r.lastInsertRowid);
+}
+
+function vondstenLijst({ persoon = '', soort = '', status = '', limit = 60, offset = 0 } = {}) {
+  const waar = [];
+  const p = [];
+  if (persoon) { waar.push('v.persoon_id = ?'); p.push(heel(persoon)); }
+  if (soort) { waar.push('v.soort = ?'); p.push(schoon(soort, 20)); }
+  if (status) { waar.push('v.status = ?'); p.push(schoon(status, 20)); }
+  const waarSql = waar.length ? 'WHERE ' + waar.join(' AND ') : '';
+  const totaal = db.prepare(`SELECT COUNT(*) AS n FROM ai_vondsten v ${waarSql}`).get(...p).n;
+  const rijen = db.prepare(`SELECT v.id, v.tijd, v.persoon_id, v.soort, v.titel, v.samenvatting, v.bron_url,
+      v.status, v.gebruiker, p.voornamen, p.tussenvoegsels, p.achternaam
+    FROM ai_vondsten v LEFT JOIN personen p ON p.id = v.persoon_id ${waarSql}
+    ORDER BY v.id DESC LIMIT ? OFFSET ?`).all(...p, Math.min(200, Math.max(1, heel(limit) || 60)), Math.max(0, heel(offset) || 0));
+  return {
+    totaal,
+    per_status: db.prepare('SELECT status, COUNT(*) AS n FROM ai_vondsten GROUP BY status').all(),
+    vondsten: rijen.map((r) => ({
+      id: r.id, tijd: r.tijd, persoon_id: r.persoon_id, soort: r.soort, titel: r.titel,
+      samenvatting: r.samenvatting, bron_url: r.bron_url, status: r.status, gebruiker: r.gebruiker,
+      persoon_naam: r.persoon_id ? naam(r) : '',
+    })),
+  };
+}
+
+function vondst(id) {
+  const r = db.prepare('SELECT * FROM ai_vondsten WHERE id = ?').get(heel(id));
+  if (!r) return null;
+  let data = null;
+  try { data = r.data ? JSON.parse(r.data) : null; } catch { data = null; }
+  return { ...r, data };
+}
+
+const scanner = {
+  loopt: false, gestart: '', gedaan: 0, totaal: 0, gelukt: 0, mislukt: 0,
+  laatste_persoon: '', fouten: [], automatisch: false,
+};
+
+const SCAN_DAGEN = () => Math.max(0, Math.min(3650, Number(sleutel('ai_scan_dagen', '14')) || 14));
+
+/** Wie komt in aanmerking: niet levend, en de laatste veertien dagen niet bekeken. */
+function scanKandidaten(aantal) {
+  const grens = new Date(Date.now() - SCAN_DAGEN() * 86400000).toISOString();
+  const rijen = db.prepare(`
+    SELECT * FROM personen p
+    WHERE NOT EXISTS (SELECT 1 FROM ai_vondsten v WHERE v.persoon_id = p.id AND v.soort = 'plan' AND v.tijd >= ?)
+    ORDER BY CASE WHEN p.geboortedatum = '' THEN 1 ELSE 0 END, p.geboortedatum ASC, p.id
+    LIMIT ?`).all(grens, Math.max(1, Math.min(200, aantal)) * 3);
+  return rijen.map(leesPersoon)
+    .filter((p) => !onderzoekshulp.lijktLevend(p))
+    .slice(0, Math.max(1, Math.min(200, aantal)));
+}
+
+/**
+ * Een ronde over alle (of de eerste N) personen. Loopt op de achtergrond: de
+ * route antwoordt meteen, de voortgang staat in `scanner` en op /api/ai/scan.
+ */
+async function startScan({ aantal = 10, automatisch = false, gebruiker = '', ip = '' } = {}) {
+  if (scanner.loopt) return { fout: 'Er loopt al een ronde.' };
+  if (!ai.aan()) return { fout: 'De AI is nog niet ingesteld. Zet een OpenRouter-sleutel in Beheer → AI.' };
+  const kandidaten = scanKandidaten(aantal);
+  Object.assign(scanner, {
+    loopt: true, gestart: nu(), gedaan: 0, totaal: kandidaten.length, gelukt: 0, mislukt: 0,
+    laatste_persoon: '', fouten: [], automatisch,
+  });
+  zetSleutel('ai_scan_laatst', nu());
+  if (!kandidaten.length) scanner.loopt = false;
+  (async () => {
+    for (const p of kandidaten) {
+      const rem = aiRem();
+      if (rem) { scanner.fouten.push(rem); break; }
+      try {
+        const u = await onderzoekshulp.plan(p, { force: true });
+        if (!u.mag) { scanner.mislukt += 1; scanner.fouten.push(`${p.naam}: ${u.reden || 'geen plan'}`); }
+        else {
+          noteerAi({ gebruiker }, 'plan-scan', u.gebruik, p.id);
+          bewaarVondst({
+            persoonId: p.id, soort: 'plan', gebruiker,
+            titel: `Zoekplan — ${p.naam}`,
+            samenvatting: [u.plan.samenvatting, u.plan.gaten.length ? `Ontbreekt: ${u.plan.gaten.join('; ')}` : '']
+              .filter(Boolean).join(' '),
+            data: u,
+          });
+          scanner.gelukt += 1;
+        }
+      } catch (e) {
+        scanner.mislukt += 1;
+        scanner.fouten.push(`${p.naam}: ${e.message}`);
+      }
+      scanner.gedaan += 1;
+      scanner.laatste_persoon = p.naam;
+    }
+    scanner.loopt = false;
+    logActie({ gebruiker, rol: 'systeem' }, 'ai-scan', automatisch ? 'automatisch' : 'handmatig',
+      `${scanner.gelukt} plannen, ${scanner.mislukt} mislukt`, ip);
+  })();
+  return { ok: true, totaal: kandidaten.length };
+}
+
+/* ------------------------------------------------ automatisch zoeken */
+
+const AUTO_STANDEN = ['uit', 'dag', 'week'];
+
+const autoInstellingen = () => ({
+  auto: AUTO_STANDEN.includes(sleutel('ai_auto', 'uit')) ? sleutel('ai_auto', 'uit') : 'uit',
+  auto_tijd: /^\d{1,2}:\d{2}$/.test(sleutel('ai_auto_tijd', '03:00')) ? sleutel('ai_auto_tijd', '03:00') : '03:00',
+  auto_aantal: Math.max(1, Math.min(100, Number(sleutel('ai_auto_aantal', '10')) || 10)),
+  scan_dagen: SCAN_DAGEN(),
+  laatst: sleutel('ai_scan_laatst', ''),
+});
+
+/**
+ * Is het nu tijd voor een automatische ronde? Puur, zodat de test hem kan
+ * voeden met een tijdstip in plaats van te wachten tot het drie uur is.
+ * 'dag' draait elke dag na het ingestelde tijdstip, 'week' alleen op maandag.
+ */
+function autoMoment(nuDatum = new Date(), inst = autoInstellingen(), laatste = null) {
+  if (!AUTO_STANDEN.includes(inst.auto) || inst.auto === 'uit') return false;
+  const [uu, mm] = String(inst.auto_tijd || '03:00').split(':').map(Number);
+  const slot = new Date(nuDatum);
+  slot.setHours(uu || 0, mm || 0, 0, 0);
+  if (nuDatum < slot) return false;
+  if (inst.auto === 'week' && nuDatum.getDay() !== 1) return false;
+  const vorige = laatste === null ? inst.laatst : laatste;
+  if (vorige) {
+    const d = new Date(vorige);
+    if (!Number.isNaN(d.getTime()) && d >= slot) return false;
+  }
+  return true;
+}
+
+function autoTick(nuDatum = new Date()) {
+  if (scanner.loopt || !ai.aan()) return false;
+  const inst = autoInstellingen();
+  if (!autoMoment(nuDatum, inst)) return false;
+  startScan({ aantal: inst.auto_aantal, automatisch: true, gebruiker: 'automaat' });
+  return true;
 }
 
 function json(res, code, obj) {
@@ -565,8 +727,9 @@ function noteerPoging(sleutelPoging) {
 function logActie(s, actie, doel = '', details = '', ip = '') {
   try {
     db.prepare('INSERT INTO logboek (tijd, gebruiker, rol, actie, doel, details, ip) VALUES (?,?,?,?,?,?,?)')
-      .run(nu(), s ? s.gebruiker : 'gast', s ? s.rol : '', String(actie).slice(0, 60),
-        String(doel).slice(0, 200), String(details).slice(0, 500), String(ip).slice(0, 60));
+      .run(nu(), String((s && s.gebruiker) || 'gast'), String((s && s.rol) || ''), String(actie).slice(0, 60),
+        String(doel == null ? '' : doel).slice(0, 200), String(details == null ? '' : details).slice(0, 500),
+        String(ip == null ? '' : ip).slice(0, 60));
   } catch (e) {
     console.error('[stamboom] logboek mislukt:', e.message);
   }
@@ -1398,7 +1561,15 @@ async function api(req, res, pad, methode, url, s, ip = '') {
   }
 
   /* ---- AI-onderzoekshulp ---- */
-  if (pad === '/api/ai' && methode === 'GET') return json(res, 200, aiStatus());
+  if (pad === '/api/ai' && methode === 'GET') {
+    return json(res, 200, {
+      ...aiStatus(),
+      auto: autoInstellingen(),
+      scan: { ...scanner },
+      vondsten: db.prepare('SELECT COUNT(*) AS n FROM ai_vondsten').get().n,
+      statussen: VONDST_STATUSSEN,
+    });
+  }
   if (pad === '/api/ai' && methode === 'PATCH') {
     const nee = eisBeheerder(res, s);
     if (nee) return nee;
@@ -1420,8 +1591,75 @@ async function api(req, res, pad, methode, url, s, ip = '') {
       zetSleutel('ai_daglimiet', String(Math.max(1, Math.min(2000, Number(body.daglimiet) || 200))));
       gewijzigd.push('daglimiet');
     }
+    if (body.auto !== undefined) {
+      const stand = String(body.auto);
+      zetSleutel('ai_auto', AUTO_STANDEN.includes(stand) ? stand : 'uit');
+      gewijzigd.push(`automatisch ${AUTO_STANDEN.includes(stand) ? stand : 'uit'}`);
+    }
+    if (body.auto_tijd !== undefined) {
+      const t = String(body.auto_tijd).trim();
+      if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(t)) return fout(res, 400, 'Geef een tijd als 03:00.');
+      zetSleutel('ai_auto_tijd', t.padStart(5, '0'));
+      gewijzigd.push('auto-tijd');
+    }
+    if (body.auto_aantal !== undefined) {
+      zetSleutel('ai_auto_aantal', String(Math.max(1, Math.min(100, Number(body.auto_aantal) || 10))));
+      gewijzigd.push('auto-aantal');
+    }
+    if (body.scan_dagen !== undefined) {
+      zetSleutel('ai_scan_dagen', String(Math.max(0, Math.min(3650, Number(body.scan_dagen) || 14))));
+      gewijzigd.push('herhaaltermijn');
+    }
     if (gewijzigd.length) logActie(s, 'ai-ingesteld', 'app', gewijzigd.join(', '), ip);
-    return json(res, 200, aiStatus());
+    return json(res, 200, { ...aiStatus(), auto: autoInstellingen() });
+  }
+
+  /* ---- AI-vondstenarchief ---- */
+  if (pad === '/api/ai/vondsten' && methode === 'GET') {
+    return json(res, 200, vondstenLijst({
+      persoon: url.searchParams.get('persoon') || '',
+      soort: url.searchParams.get('soort') || '',
+      status: url.searchParams.get('status') || '',
+      limit: url.searchParams.get('limit') || 60,
+      offset: url.searchParams.get('offset') || 0,
+    }));
+  }
+  const mVondst = pad.match(/^\/api\/ai\/vondsten\/(\d+)$/);
+  if (mVondst && methode === 'GET') {
+    const v = vondst(Number(mVondst[1]));
+    if (!v) return fout(res, 404, 'Vondst niet gevonden');
+    return json(res, 200, v);
+  }
+  if (mVondst && (methode === 'PATCH' || methode === 'DELETE')) {
+    const v = vondst(Number(mVondst[1]));
+    if (!v) return fout(res, 404, 'Vondst niet gevonden');
+    if (methode === 'DELETE') {
+      db.prepare('DELETE FROM ai_vondsten WHERE id = ?').run(v.id);
+      logActie(s, 'ai-vondst-verwijderd', v.titel, '', ip);
+      return json(res, 200, { ok: true });
+    }
+    const body = await leesBody(req, 4096);
+    const status = String(body.status || '');
+    if (!VONDST_STATUSSEN.includes(status)) return fout(res, 400, 'Onbekende status.');
+    db.prepare('UPDATE ai_vondsten SET status = ? WHERE id = ?').run(status, v.id);
+    logActie(s, 'ai-vondst-status', v.titel, status, ip);
+    return json(res, 200, { ok: true, id: v.id, status });
+  }
+
+  /* ---- ronde over alle personen ---- */
+  if (pad === '/api/ai/scan' && methode === 'GET') {
+    return json(res, 200, {
+      ...scanner,
+      kandidaten_nu: scanKandidaten(200).length,
+      instellingen: autoInstellingen(),
+    });
+  }
+  if (pad === '/api/ai/scan' && methode === 'POST') {
+    const body = await leesBody(req, 4096);
+    const aantal = Math.max(1, Math.min(200, Number(body.aantal) || 10));
+    const uitslag = await startScan({ aantal, gebruiker: s ? s.gebruiker : '', ip });
+    if (uitslag.fout) return fout(res, 400, uitslag.fout);
+    return json(res, 200, { ...uitslag, scan: { ...scanner } });
   }
 
   const mAiPlan = pad.match(/^\/api\/ai\/plan\/(\d+)$/);
@@ -1432,11 +1670,19 @@ async function api(req, res, pad, methode, url, s, ip = '') {
     if (rem) return fout(res, 429, rem);
     try {
       const uitslag = await onderzoekshulp.plan(p, { force: url.searchParams.get('force') === '1' });
+      let vondstId = null;
       if (uitslag.mag) {
         noteerAi(s, 'plan', uitslag.gebruik, p.id);
+        vondstId = bewaarVondst({
+          persoonId: p.id, soort: 'plan', gebruiker: s ? s.gebruiker : '',
+          titel: `Zoekplan — ${p.naam}`,
+          samenvatting: [uitslag.plan.samenvatting,
+            uitslag.plan.gaten.length ? `Ontbreekt: ${uitslag.plan.gaten.join('; ')}` : ''].filter(Boolean).join(' '),
+          data: uitslag,
+        });
         logActie(s, 'ai-plan', p.naam, `${uitslag.bronnen.length} bronnen · ${uitslag.plan.gaten.length} gaten`, ip);
       }
-      return json(res, 200, uitslag);
+      return json(res, 200, { ...uitslag, vondst_id: vondstId });
     } catch (e) {
       if (e instanceof ai.AiFout) return fout(res, 502, e.message);
       throw e;
@@ -1456,6 +1702,12 @@ async function api(req, res, pad, methode, url, s, ip = '') {
       );
       if (uitslag.mag) {
         noteerAi(s, 'akte', uitslag.gebruik, p.id);
+        uitslag.vondst_id = bewaarVondst({
+          persoonId: p.id, soort: 'akte', gebruiker: s ? s.gebruiker : '',
+          titel: `${uitslag.akte.aktesoort} — ${p.naam}`,
+          samenvatting: [uitslag.akte.citaat, uitslag.akte.waarom].filter(Boolean).join(' — '),
+          bronUrl: uitslag.bron.url, data: uitslag,
+        });
         logActie(s, 'ai-akte', p.naam, `${uitslag.akte.aktesoort} · ${uitslag.akte.zekerheid}`, ip);
       }
       return json(res, 200, uitslag);
@@ -1476,6 +1728,12 @@ async function api(req, res, pad, methode, url, s, ip = '') {
       const uitslag = await onderzoekshulp.beoordeelVondsten(p, body.vondsten || []);
       if (uitslag.mag) {
         noteerAi(s, 'oordeel', uitslag.gebruik, p.id);
+        bewaarVondst({
+          persoonId: p.id, soort: 'oordeel', gebruiker: s ? s.gebruiker : '',
+          titel: `Weging — ${p.naam}`,
+          samenvatting: uitslag.oordelen.map((o) => `${o.verdict}: ${o.uitleg}`).join(' | '),
+          data: { oordelen: uitslag.oordelen, vondsten: (body.vondsten || []).slice(0, 8) },
+        });
         logActie(s, 'ai-oordeel', p.naam, `${uitslag.oordelen.length} vondsten beoordeeld`, ip);
       }
       return json(res, 200, uitslag);
@@ -1544,6 +1802,9 @@ async function api(req, res, pad, methode, url, s, ip = '') {
 
     logActie(s, 'ai-akte-overnemen', p.naam,
       `${voorstel.gebeurtenis.soort} ${voorstel.gebeurtenis.datum}${toegevoegd.length ? ` · ${toegevoegd.length} ouder(s)` : ''}`.trim(), ip);
+    if (body.vondst_id) {
+      db.prepare("UPDATE ai_vondsten SET status = 'overgenomen' WHERE id = ?").run(heel(body.vondst_id));
+    }
     return json(res, 200, {
       ok: true,
       velden: Object.keys(voorstel.velden),
@@ -1845,7 +2106,21 @@ const server = http.createServer((req, res) => {
 if (require.main === module) {
   server.listen(POORT, BIND, () => {
     console.log(`Werdens Stamboom ${VERSIE} op http://${BIND}:${POORT} (database: ${DB_PATH}${OPENBAAR ? ', lezen openbaar' : ''})`);
+    if (autoInstellingen().auto !== 'uit') {
+      console.log(`AI zoekt automatisch: ${autoInstellingen().auto} na ${autoInstellingen().auto_tijd}, ${autoInstellingen().auto_aantal} personen per ronde`);
+    }
   });
+  // Elke minuut kijken of het tijd is; de veer is de instelling, niet de klok.
+  const klok = setInterval(() => { try { autoTick(); } catch (e) { console.error('[stamboom] auto-zoeken', e.message); } }, 60000);
+  klok.unref();
 }
 
-module.exports = { server, db, app: { overzicht, persoonVolledig, zoekPersonen, voorouders, nakomelingen, gedcomVanAlles, importeerGedcom, hashWachtwoord, checkWachtwoord, DB_PATH, MEDIA } };
+module.exports = {
+  server, db,
+  app: {
+    overzicht, persoonVolledig, zoekPersonen, voorouders, nakomelingen, gedcomVanAlles, importeerGedcom,
+    hashWachtwoord, checkWachtwoord, DB_PATH, MEDIA,
+    autoMoment, autoTick, autoInstellingen, startScan, scanKandidaten, scanner,
+    bewaarVondst, vondstenLijst, vondst,
+  },
+};

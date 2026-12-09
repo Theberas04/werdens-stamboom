@@ -346,3 +346,100 @@ test('het logboek kent de AI-acties bij naam', async () => {
     assert.ok(acties.includes(a), `mist ${a}`);
   }
 });
+
+/* ------------------------------------------- vondstenarchief en rondes */
+
+test('het plan wordt bewaard in het AI-archief, ook als je niets overneemt', async () => {
+  ai.stelClient(nepAi(PLAN_JSON));
+  hulp.PLANCACHE.clear();
+  const plan = await verzoek(`/api/ai/plan/${persoonId}?force=1`);
+  assert.equal(plan.status, 200);
+  assert.ok(plan.data.vondst_id, 'de route geeft het bewaarde nummer terug');
+  const archief = await verzoek('/api/ai/vondsten');
+  const v = archief.data.vondsten.find((x) => x.id === plan.data.vondst_id);
+  assert.ok(v, 'de vondst staat in het archief');
+  assert.equal(v.soort, 'plan');
+  assert.equal(v.status, 'nieuw');
+  assert.equal(v.persoon_id, persoonId);
+  assert.match(v.samenvatting, /Sneek|doopakte/);
+});
+
+test('de volledige vondst bevat het plan zelf, en de status is te zetten', async () => {
+  const archief = await verzoek('/api/ai/vondsten?soort=plan&limit=5');
+  const id = archief.data.vondsten[0].id;
+  const vol = await verzoek(`/api/ai/vondsten/${id}`);
+  assert.equal(vol.status, 200);
+  assert.ok(vol.data.data.plan, 'het hele plan zit in de opgeslagen vondst');
+  const gezet = await verzoek(`/api/ai/vondsten/${id}`, { method: 'PATCH', body: JSON.stringify({ status: 'bekeken' }) });
+  assert.equal(gezet.status, 200);
+  assert.equal((await verzoek(`/api/ai/vondsten/${id}`)).data.status, 'bekeken');
+  const fout = await verzoek(`/api/ai/vondsten/${id}`, { method: 'PATCH', body: JSON.stringify({ status: 'onzin' }) });
+  assert.equal(fout.status, 400);
+  const nieuw = await verzoek(`/api/ai/vondsten/999999`);
+  assert.equal(nieuw.status, 404);
+});
+
+const wachtTot = async (fn, ms = 20000) => {
+  const tot = Date.now() + ms;
+  while (Date.now() < tot) {
+    if (await fn()) return true;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+};
+
+test('een ronde laat de AI alle personen nakijken en bewaart per persoon een plan', async () => {
+  ai.stelClient(nepAi(PLAN_JSON));
+  hulp.PLANCACHE.clear();
+  const gemaakt = await verzoek('/api/personen', {
+    method: 'POST',
+    body: JSON.stringify({ voornamen: 'Grietje', achternaam: 'Bakker', geslacht: 'v',
+      geboortedatum: '1850-01-01', geboorteplaats: 'Kampen', sterfdatum: '1900-02-02', sterfplaats: 'Kampen' }),
+  });
+  const grietje = gemaakt.data.persoon.id;
+  const start = await verzoek('/api/ai/scan', { method: 'POST', body: JSON.stringify({ aantal: 3 }) });
+  assert.equal(start.status, 200);
+  assert.ok(start.data.totaal >= 1, 'er is werk te doen');
+  const klaar = await wachtTot(async () => {
+    const s = await verzoek('/api/ai/scan');
+    return s.data.loopt === false && s.data.gedaan > 0;
+  });
+  assert.ok(klaar, 'de ronde is afgelopen');
+  const na = await verzoek('/api/ai/scan');
+  assert.equal(na.data.loopt, false);
+  assert.ok(na.data.gelukt >= 1);
+  const archief = await verzoek(`/api/ai/vondsten?persoon=${grietje}`);
+  assert.ok(archief.data.vondsten.length >= 1, 'Grietje heeft een bewaard plan');
+  assert.match(archief.data.vondsten[0].titel, /Zoekplan — Grietje Bakker/);
+  const log = await verzoek('/api/logboek');
+  assert.ok(log.data.regels.some((r) => r.actie === 'ai-scan'), 'de ronde staat in het logboek');
+  // Een levende persoon komt nooit in een ronde.
+  const levend = await verzoek(`/api/ai/vondsten?persoon=${levendId}`);
+  assert.equal(levend.data.vondsten.length, 0);
+});
+
+test('autoMoment: uit is nooit, dag na het tijdstip, week alleen op maandag', () => {
+  const { autoMoment } = app;
+  const maandag3 = new Date('2026-06-01T03:30:00');   // maandag
+  const dinsdag3 = new Date('2026-06-02T03:30:00');
+  assert.equal(autoMoment(maandag3, { auto: 'uit', auto_tijd: '03:00' }, ''), false);
+  assert.equal(autoMoment(maandag3, { auto: 'dag', auto_tijd: '03:00' }, ''), true);
+  assert.equal(autoMoment(new Date('2026-06-01T02:00:00'), { auto: 'dag', auto_tijd: '03:00' }, ''), false);
+  assert.equal(autoMoment(maandag3, { auto: 'dag', auto_tijd: '03:00' }, '2026-06-01T03:10:00'), false,
+    'vandaag al gedraaid');
+  assert.equal(autoMoment(maandag3, { auto: 'week', auto_tijd: '03:00' }, ''), true);
+  assert.equal(autoMoment(dinsdag3, { auto: 'week', auto_tijd: '03:00' }, ''), false);
+});
+
+test('automatisch zoeken is per beheerder in te stellen en te falen op onzin', async () => {
+  const gezet = await verzoek('/api/ai', { method: 'PATCH', body: JSON.stringify({ auto: 'dag', auto_tijd: '4:30', auto_aantal: 7, scan_dagen: 30 }) });
+  assert.equal(gezet.status, 200);
+  const status = await verzoek('/api/ai');
+  assert.equal(status.data.auto.auto, 'dag');
+  assert.equal(status.data.auto.auto_tijd, '04:30');
+  assert.equal(status.data.auto.auto_aantal, 7);
+  assert.equal(status.data.auto.scan_dagen, 30);
+  const fout = await verzoek('/api/ai', { method: 'PATCH', body: JSON.stringify({ auto_tijd: 'kwart voor vier' }) });
+  assert.equal(fout.status, 400);
+  await verzoek('/api/ai', { method: 'PATCH', body: JSON.stringify({ auto: 'uit' }) });
+});

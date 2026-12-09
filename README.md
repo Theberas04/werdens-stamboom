@@ -164,9 +164,28 @@ Drie dingen doet hij, en alle drie zijn ze een *voorstel* — nooit een automati
 - **Vondsten wegen.** Na een gewone archiefzoek vindt de AI per vondst het sterkste argument vóór en
   tegen, in gewone taal, in plaats van alleen een percentage.
 
-Bewust niet: de AI verzint geen akten of aktenummers (elke prompt zegt dat met zoveel woorden), en
+Bewust niet: de AI verzint geen akten of aktennummers (elke prompt zegt dat met zoveel woorden), en
 **levende personen** gaan er niet in — geen plan, geen akte, geen oordeel. Wat hij zeker weet, zegt hij;
 wat hij vermoedt, heet een vermoeden.
+
+### Alle personen in één ronde, en automatisch
+
+De tab **AI** laat de AI in één keer over je hele stamboom gaan: je kiest hoeveel personen, en per
+persoon komt er een zoekplan in het archief. Personen die nog kunnen leven worden overgeslagen, net als
+personen die de laatste veertien dagen al zijn bekeken (die termijn stel je zelf in). De ronde loopt op
+de achtergrond door, ook als je de pagina sluit, en stopt netjes bij de daglimiet.
+
+**Automatisch zoeken** (beheerder) zet dezelfde ronde op een schema: elke dag of elke maandag, na een
+tijdstip naar keuze, met een maximum aantal personen per ronde. De app kijkt elke minuut of het tijd is;
+de veer is je instelling, niet de klok.
+
+### Het AI-archief
+
+Alles wat de AI vindt wordt bewaard in **AI → Wat de AI gevonden heeft** — elk zoekplan, elke uitgelezen
+akte en elke weging, ook als je hem niet overneemt. Per vondst zie je de persoon, het tijdstip, de
+samenvatting en de bron-link, en je zet hem op *nieuw*, *bekeken*, *overgenomen* of *genegeerd*, of je
+gooit hem weg. Neem je een akte over, dan springt die vondst vanzelf op *overgenomen*. Zo raak je nooit
+kwijt wat er al bekeken is, en hoef je dezelfde persoon niet twee keer te betalen.
 
 ## Verwijderen
 
@@ -295,6 +314,10 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
 | `POST /api/ai/akte/:id` | akte lezen van een URL (`url`) of geplakte tekst (`tekst`) |
 | `POST /api/ai/akte/:id/overnemen` | akte overnemen, met `ouders: true` ook de ouders |
 | `POST /api/ai/oordeel/:id` | vondsten laten wegen, met uitleg per vondst |
+| `GET /api/ai/vondsten?persoon=&soort=&status=&limit=` | het AI-archief, met tellers per status |
+| `GET/PATCH/DELETE /api/ai/vondsten/:id` | één vondst lezen, van status wisselen of weggooien |
+| `POST /api/ai/scan` | ronde starten over de personen (`aantal`), loopt op de achtergrond |
+| `GET /api/ai/scan` | voortgang van de ronde en de auto-instellingen |
 | `GET/POST /api/gebruikers`, `PATCH/DELETE /api/gebruikers/:id` | accounts en rollen (beheerder) |
 | `GET /api/update`, `POST /api/update`, `POST /api/update/terug` | zelf bijwerken (beheerder) |
 | `GET /api/logboek?limit=&gebruiker=&actie=` | logboek (beheerder) |
