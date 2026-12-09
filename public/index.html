@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Werdens Stamboom</title>
-<meta name="werdens-app" content="werdens-stamboom|1.0.0|Theberas04/werdens-stamboom">
-<meta name="version" content="1.0.0">
+<meta name="werdens-app" content="werdens-stamboom|1.3.0|Theberas04/werdens-stamboom">
+<meta name="version" content="1.3.0">
 <meta name="description" content="Werdens Stamboom — je familiegeschiedenis, zelf gehost.">
 <meta name="theme-color" content="#2ea3f2">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -721,8 +721,10 @@ async function toonPersoon(id) {
     </div>`).join('')}</div>
   </section>` : ''}
 
-  ${onderzoekHtml(p)}`;
+  ${onderzoekHtml(p)}
+  ${aiHtml(p)}`;
   koppelOnderzoek(p);
+  koppelAi(p);
 }
 
 /* ------------------------------------------------------- onderzoek */
@@ -779,6 +781,7 @@ function koppelOnderzoek(p) {
         ${u.vondsten.length} voorstel${u.vondsten.length === 1 ? '' : 'len'} · gezocht op
         ${esc((u.profiel && u.profiel.varianten || []).join(', '))}${u.uit_cache ? ' · uit eigen cache' : ''}</div>
       <div class="vondst-lijst">${u.vondsten.map((v) => vondstHtml(v, mag)).join('')}</div>
+      <div class="knoppenrij" style="margin-top:12px">${mag ? '<button class="knop knop-zacht knop-klein" data-ai-oordeel>Laat de AI deze vondsten wegen</button>' : ''}</div>
       <p class="klein" style="margin:12px 0 0">${esc(u.opmerking || '')} ${esc(u.licentie || '')}</p>`;
   };
 
@@ -800,6 +803,34 @@ function koppelOnderzoek(p) {
 
   lijst.addEventListener('click', async (e) => {
     const kaart = e.target.closest('.vondst');
+    if (e.target.closest('[data-ai-oordeel]')) {
+      const knop = e.target.closest('[data-ai-oordeel]');
+      knop.disabled = true;
+      knop.textContent = 'De AI weegt…';
+      try {
+        const u = await api(`/api/ai/oordeel/${p.id}`, { method: 'POST', body: JSON.stringify({ vondsten: laatste.vondsten }) });
+        if (!u.mag) throw new Error(u.reden || 'De AI is niet beschikbaar.');
+        const kaarten = [...lijst.querySelectorAll('.vondst')];
+        for (const o of u.oordelen || []) {
+          const k = kaarten[o.nr];
+          if (!k || !o.uitleg) continue;
+          let vak = k.querySelector('.ai-oordeel');
+          if (!vak) {
+            vak = document.createElement('div');
+            vak.className = 'klein ai-oordeel';
+            vak.style.marginTop = '6px';
+            k.appendChild(vak);
+          }
+          vak.textContent = `AI: ${o.verdict} — ${o.uitleg}`;
+        }
+        knop.textContent = 'De AI heeft gewogen';
+      } catch (err) {
+        knop.textContent = 'Laat de AI deze vondsten wegen';
+        knop.disabled = false;
+        meld(err.message || 'De AI kon niet wegen.', 'fout');
+      }
+      return;
+    }
     if (!kaart || !laatste) return;
     const index = [...kaart.parentElement.children].indexOf(kaart);
     const vondst = laatste.vondsten[index];
@@ -824,7 +855,182 @@ function koppelOnderzoek(p) {
   });
 }
 
-/* ================================================================ stamboom */
+/* ---------------------------------------------------- AI-onderzoekshulp */
+
+function aiLeeft(p) {
+  const jaar = Number(String(p.geboortedatum || '').slice(0, 4)) || 0;
+  return !p.sterfdatum && (!jaar || new Date().getFullYear() - jaar < 110);
+}
+
+function aiHtml(p) {
+  const levend = aiLeeft(p);
+  const mag = Boolean(staat.ik && staat.ik.mag_wijzigen);
+  return `<section class="kaart" style="margin-top:16px" id="ai-kaart">
+    <div class="kaart-kop"><h2>AI-onderzoekshulp</h2><span class="klein">OpenRouter · archieven wereldwijd</span></div>
+    <p class="klein" style="max-width:80ch;margin:0 0 14px">De AI leest mee als een archivaris: hij maakt een
+      zoekplan over de Nederlandse én buitenlandse archieven, leest een akte die jij hebt gevonden uit, en weegt
+      of een vondst bij deze persoon hoort. Hij verzint nooit akten en neemt nooit iets zelf over — elk voorstel
+      moet je zelf nalopen en aanklikken.</p>
+    <div class="knoppenrij" style="align-items:center;gap:12px">
+      <button class="knop" id="knop-ai-plan" ${levend || !mag ? 'disabled' : ''}>Maak een zoekplan</button>
+      <span class="klein" id="ai-status">${levend
+        ? 'Deze persoon kan nog leven; de AI krijgt geen levende personen te zien.'
+        : (mag ? '' : 'Alleen een bijdrager of beheerder kan de AI laten zoeken.')}</span>
+    </div>
+    <div id="ai-plan" style="margin-top:14px"></div>
+    <div style="border-top:1px solid var(--lijn);margin:18px 0 14px"></div>
+    <h3>Akte lezen</h3>
+    <p class="klein" style="max-width:80ch;margin:4px 0 10px">Heb je een akte gevonden — in een archief, op
+      FamilySearch, in een krant? Plak het webadres of de tekst en de AI haalt er de personen, ouders, plaats en
+      datum uit, met een citaat erbij.</p>
+    <div class="veld"><label for="ai-akte-url">Webadres van de akte of index</label>
+      <input type="url" id="ai-akte-url" placeholder="https://…" ${mag ? '' : 'disabled'}></div>
+    <div class="veld"><label for="ai-akte-tekst">of plak hier de tekst van de akte</label>
+      <textarea id="ai-akte-tekst" rows="4" placeholder="Op heden den … verschenen …" ${mag ? '' : 'disabled'}></textarea></div>
+    <div class="knoppenrij"><button class="knop" id="knop-ai-akte" ${mag ? '' : 'disabled'}>Lees de akte</button>
+      <span class="klein" id="ai-akte-status"></span></div>
+    <div id="ai-akte-uitslag" style="margin-top:14px"></div>
+  </section>`;
+}
+
+function aiPlanHtml(u) {
+  const pl = u.plan || {};
+  const p = u.plaatsen && (u.plaatsen.geboorte || u.plaatsen.sterfte);
+  const landen = [u.plaatsen && u.plaatsen.geboorte, u.plaatsen && u.plaatsen.sterfte]
+    .filter(Boolean).map((x) => x.land).filter((v, i, a) => v && a.indexOf(v) === i);
+  const lijst = (titel, items) => (items && items.length
+    ? `<h4 style="margin:14px 0 6px">${esc(titel)}</h4><ul class="klein" style="margin:0;padding-left:18px">${
+      items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '');
+  return `<div class="vondst" style="background:linear-gradient(135deg,#fff,#f4faff);border-color:#cbe4fb">
+    <div class="vondst-kop"><strong>Zoekplan</strong>
+      ${landen.length ? `<span class="klein">${esc(landen.join(' · '))}</span>` : ''}
+      <span class="klein vondst-cijfer">${u.uit_cache ? 'uit eigen cache' : 'nieuw'}</span></div>
+    <p style="margin:6px 0 0">${esc(pl.samenvatting || '')}</p>
+    ${pl.varianten && pl.varianten.length ? `<div class="chips" style="margin-top:10px">${
+      pl.varianten.map((v) => `<span class="chip">${esc(v)}</span>`).join('')}</div>` : ''}
+    <div class="klein" style="margin-top:10px">${esc([pl.taal && `Taal: ${pl.taal}`,
+      pl.verwachte_akte && `Eerst zoeken naar: ${pl.verwachte_akte}`, pl.kansen && `Kans: ${pl.kansen}`
+    ].filter(Boolean).join(' · '))}</div>
+    ${lijst('Wat ontbreekt er', pl.gaten)}
+    ${lijst('Vervolgstappen', pl.vervolgstappen)}
+  </div>
+  <h4 style="margin:16px 0 8px">Waar je moet zoeken</h4>
+  <div class="vondst-lijst">${(u.bronnen || []).map((b) => `<div class="vondst">
+    <div class="vondst-kop"><strong>${esc(b.naam)}</strong><span class="klein">${esc(b.gebied || '')}</span></div>
+    ${b.uitleg ? `<div class="klein" style="margin-top:4px">${esc(b.uitleg)}</div>` : ''}
+    ${b.waarom ? `<div style="margin-top:6px">${esc(b.waarom)}</div>` : ''}
+    <div class="klein" style="margin-top:8px">Zoek op: <strong>${esc(b.zoek || '')}</strong></div>
+    <div class="knoppenrij" style="margin-top:9px">
+      <a class="knop knop-klein" href="${esc(b.url || '#')}" target="_blank" rel="noopener">Openen in ${esc(b.naam)}</a>
+    </div>
+  </div>`).join('')}</div>`;
+}
+
+function aiAkteHtml(u) {
+  const a = u.akte || {};
+  const mag = Boolean(staat.ik && staat.ik.mag_wijzigen);
+  const kleur = a.past_bij_persoon === 'ja' ? 'goed' : a.past_bij_persoon === 'nee' ? 'fout' : '';
+  const rij = (titel, items, veld) => (items && items.length
+    ? `<h4 style="margin:12px 0 4px">${esc(titel)}</h4><div class="lijst" style="display:block">${
+      items.map((x) => `<div class="klein" style="padding:3px 0">${esc(x.naam)}${x.rol ? ` — ${esc(x.rol)}` : ''}${
+        x.beroep ? ` · ${esc(x.beroep)}` : ''}${veld && x[veld] ? ` · ${esc(x[veld])}` : ''}</div>`).join('')}</div>`
+    : '');
+  return `<div class="vondst">
+    <div class="vondst-kop"><span class="score score-${a.zekerheid === 'hoog' ? 'sterk' : a.zekerheid === 'midden' ? 'mogelijk' : 'zwak'}">${esc(a.zekerheid || 'laag')}</span>
+      <strong>${esc(a.aktesoort || 'Akte')}</strong>
+      <span class="klein">${esc([a.datum, a.plaats, a.archief, a.aktenummer && `akte ${a.aktenummer}`].filter(Boolean).join(' · '))}</span></div>
+    ${a.citaat ? `<div class="klein" style="margin-top:8px;font-style:italic">“${esc(a.citaat)}”</div>` : ''}
+    ${a.waarom ? `<div class="klein ${kleur}" style="margin-top:8px">Past bij ${esc(u.persoon || 'deze persoon')}: ${esc(a.past_bij_persoon || 'onzeker')} — ${esc(a.waarom)}</div>` : ''}
+    ${a.bijzonderheden ? `<div class="klein" style="margin-top:6px">${esc(a.bijzonderheden)}</div>` : ''}
+    ${rij('Personen', a.personen, 'leeftijd')}
+    ${rij('Ouders', a.ouders)}
+    ${rij('Getuigen', a.getuigen, 'betrekking')}
+    <div class="knoppenrij" style="margin-top:12px">
+      ${mag && a.citaat ? `<button class="knop knop-klein" data-akte-overnemen="0">Overnemen in de stamboom</button>` : ''}
+      ${mag && a.citaat && a.ouders && a.ouders.length ? '<button class="knop knop-klein" data-akte-overnemen="1">Overnemen + ouders erbij</button>' : ''}
+    </div>
+    <div class="klein" style="margin-top:10px">${esc(u.opmerking || '')}${
+      u.gebruik && u.gebruik.kosten ? ` · ${u.gebruik.in + u.gebruik.uit} tokens, $${Number(u.gebruik.kosten).toFixed(4)}` : ''}</div>
+  </div>`;
+}
+
+function koppelAi(p) {
+  const planKnop = document.getElementById('knop-ai-plan');
+  const planVak = document.getElementById('ai-plan');
+  const akteKnop = document.getElementById('knop-ai-akte');
+  const akteVak = document.getElementById('ai-akte-uitslag');
+  const akteStatus = document.getElementById('ai-akte-status');
+  const status = document.getElementById('ai-status');
+  if (!planKnop || !planVak) return;
+  let laatsteAkte = null;
+
+  planKnop.addEventListener('click', async () => {
+    planKnop.disabled = true;
+    const oud = planKnop.textContent;
+    planKnop.textContent = 'De AI denkt mee…';
+    status.textContent = '';
+    try {
+      const u = await api(`/api/ai/plan/${p.id}`);
+      if (!u.mag) {
+        planVak.innerHTML = `<p class="klein">${esc(u.reden || 'De AI is niet beschikbaar.')}</p>`;
+      } else {
+        planVak.innerHTML = aiPlanHtml(u);
+      }
+    } catch (e) {
+      planVak.innerHTML = `<p class="klein">${esc(e.message || 'Het zoekplan mislukte.')}</p>`;
+    } finally {
+      planKnop.disabled = false;
+      planKnop.textContent = 'Opnieuw een zoekplan';
+      if (!oud) planKnop.textContent = 'Maak een zoekplan';
+    }
+  });
+
+  akteKnop.addEventListener('click', async () => {
+    const url = document.getElementById('ai-akte-url').value.trim();
+    const tekst = document.getElementById('ai-akte-tekst').value.trim();
+    if (!url && !tekst) return meld('Plak een webadres of de tekst van de akte.', 'fout');
+    akteKnop.disabled = true;
+    akteStatus.textContent = 'Bezig met lezen…';
+    akteVak.innerHTML = '';
+    try {
+      const u = await api(`/api/ai/akte/${p.id}`, { method: 'POST', body: JSON.stringify({ url, tekst }) });
+      u.persoon = p.naam;
+      if (!u.mag) {
+        akteVak.innerHTML = `<p class="klein">${esc(u.reden || 'De AI is niet beschikbaar.')}</p>`;
+      } else {
+        laatsteAkte = { akte: u.akte, url };
+        akteVak.innerHTML = aiAkteHtml(u);
+      }
+      akteStatus.textContent = '';
+    } catch (e) {
+      akteVak.innerHTML = `<p class="klein">${esc(e.message || 'De akte kon niet gelezen worden.')}</p>`;
+      akteStatus.textContent = '';
+    } finally {
+      akteKnop.disabled = false;
+    }
+  });
+
+  akteVak.addEventListener('click', async (e) => {
+    const knop = e.target.closest('[data-akte-overnemen]');
+    if (!knop || !laatsteAkte) return;
+    const metOuders = knop.dataset.akteOvernemen === '1';
+    knop.disabled = true;
+    try {
+      const r = await api(`/api/ai/akte/${p.id}/overnemen`, {
+        method: 'POST',
+        body: JSON.stringify({ akte: laatsteAkte.akte, url: laatsteAkte.url, ouders: metOuders }),
+      });
+      meld(`Overgenomen: ${laatsteAkte.akte.aktesoort}`
+        + (r.velden && r.velden.length ? ` — ook ${r.velden.join(' en ')} ingevuld` : '')
+        + (r.ouders && r.ouders.length ? ` — ${r.ouders.length} ouder(s) toegevoegd` : ''), 'goed');
+      staat.overzicht = null;
+      await toonPersoon(p.id);
+    } catch (err) {
+      meld(err.message || 'Overnemen mislukte.', 'fout');
+      knop.disabled = false;
+    }
+  });
+}
 
 const BOX_W = 208, BOX_H = 66, KOL_GAP = 62, RIJ = 86;
 
@@ -1189,6 +1395,8 @@ const ACTIE_LABELS = {
   'partnerschap-toegevoegd': 'Partnerschap toegevoegd',
   'onderzoek-gezocht': 'In archieven gezocht', 'onderzoek-overnemen': 'Vondst overgenomen',
   'onderzoek-negeren': 'Vondst genegeerd',
+  'ai-plan': 'AI-zoekplan gemaakt', 'ai-akte': 'AI las een akte', 'ai-oordeel': 'AI woog vondsten',
+  'ai-akte-overnemen': 'Akte overgenomen', 'ai-ingesteld': 'AI-instellingen gewijzigd',
   update: 'Bijgewerkt', 'update-mislukt': 'Bijwerken mislukt', 'update-terug': 'Teruggezet',
   leegmaken: 'Stamboom leeggemaakt', 'leegmaken-mislukt': 'Leegmaken mislukt',
 };
@@ -1420,6 +1628,8 @@ async function toonBeheer() {
       <p class="klein" style="margin-top:10px">Importeren vult aan: bestaande personen met dezelfde naam worden overgeslagen, nieuwe worden toegevoegd.</p>
     </section>
 
+    ${ik.mag_beheren ? aiBeheerHtml() : ''}
+
     ${ik.mag_beheren ? gebruikersHtml() + logboekHtml() : ''}
     ${wachtwoordHtml()}
 
@@ -1442,9 +1652,81 @@ async function toonBeheer() {
   koppelGevaar();
   if (ik.mag_beheren) {
     koppelGebruikers();
+    koppelAiBeheer();
     laadLogboek();
     document.getElementById('log-vernieuw').addEventListener('click', laadLogboek);
   }
+}
+
+function aiBeheerHtml() {
+  return `<section class="kaart" id="ai-beheer">
+      <div class="kaart-kop"><h2>AI-onderzoekshulp</h2><span class="klein">OpenRouter</span></div>
+      <p class="klein">De AI zoekt mee in Nederlandse en buitenlandse archieven. Hij werkt op een OpenRouter-sleutel
+        van jouw account; de app bewaart hem in de eigen database en stuurt hem nooit naar de browser terug.
+        Elke oproep kost een paar tienden van een cent — het verbruik staat hieronder en in het logboek.</p>
+      <form id="form-ai">
+        <div class="veld"><label for="ai-sleutel">OpenRouter-sleutel${''}</label>
+          <input type="password" id="ai-sleutel" name="sleutel" autocomplete="off" placeholder="sk-or-… (leeg laten = behouden)"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div class="veld"><label for="ai-model">Model</label>
+            <select id="ai-model" name="model">
+              <option value="google/gemini-3.8-flash">Gemini 3.8 Flash — standaard, sterk in akten</option>
+              <option value="google/gemini-3.5-flash-lite">Gemini 3.5 Flash Lite — zuinig</option>
+              <option value="anthropic/claude-sonnet-4.5">Claude Sonnet 4.5 — diep, duurder</option>
+            </select></div>
+          <div class="veld"><label for="ai-limiet">Max. AI-oproepen per dag</label>
+            <input type="number" id="ai-limiet" name="daglimiet" min="1" max="2000" step="1"></div>
+        </div>
+        <button class="knop" type="submit">AI-instellingen opslaan</button>
+      </form>
+      <div class="klein" id="ai-cijfers" style="margin-top:12px"></div>
+    </section>`;
+}
+
+function koppelAiBeheer() {
+  const form = document.getElementById('form-ai');
+  if (!form) return;
+  const cijfers = document.getElementById('ai-cijfers');
+  const sleutelVeld = document.getElementById('ai-sleutel');
+  const modelVeld = document.getElementById('ai-model');
+
+  const toon = (s) => {
+    if (!s) return;
+    if (s.model) {
+      const bekend = [...modelVeld.options].some((o) => o.value === s.model);
+      if (!bekend) {
+        const optie = document.createElement('option');
+        optie.value = s.model;
+        optie.textContent = s.model;
+        modelVeld.appendChild(optie);
+      }
+      modelVeld.value = s.model;
+    }
+    document.getElementById('ai-limiet').value = s.daglimiet;
+    sleutelVeld.placeholder = s.sleutel_uit_omgeving
+      ? 'Sleutel komt uit de omgeving van de app'
+      : (s.sleutel_gezet ? 'Sleutel staat ingesteld (leeg laten = behouden)' : 'sk-or-… nog geen sleutel');
+    cijfers.innerHTML = [
+      s.aan ? '<strong>AI staat aan.</strong>' : '<strong style="color:#b45309">Nog geen sleutel: de AI staat uit.</strong>',
+      `Vandaag ${s.vandaag.oproepen} van ${s.daglimiet} oproepen · ${s.vandaag.tokens_in + s.vandaag.tokens_uit} tokens · $${Number(s.vandaag.kosten).toFixed(4)}`,
+      `Totaal ${s.totaal.oproepen} oproepen · $${Number(s.totaal.kosten).toFixed(4)}`,
+    ].join('<br>');
+  };
+
+  api('/api/ai').then(toon).catch(() => { cijfers.textContent = 'De AI-status is niet op te halen.'; });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = { model: form.model.value, daglimiet: Number(form.daglimiet.value) || 200 };
+    const k = form.sleutel.value.trim();
+    if (k) body.sleutel = k;
+    try {
+      const s = await api('/api/ai', { method: 'PATCH', body: JSON.stringify(body) });
+      form.sleutel.value = '';
+      toon(s);
+      meld('AI-instellingen opgeslagen');
+    } catch (err) { meld(err.message || 'Opslaan mislukte.', 'fout'); }
+  });
 }
 
 function koppelBeheer() {

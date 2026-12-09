@@ -12,6 +12,8 @@ const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const drukwerk = require('./lib/drukwerk');
 const onderzoek = require('./lib/onderzoek');
+const onderzoekshulp = require('./lib/onderzoekshulp');
+const ai = require('./lib/ai');
 const update = require('./lib/update');
 
 const MAP = __dirname;
@@ -93,6 +95,17 @@ CREATE TABLE IF NOT EXISTS instellingen (
   sleutel TEXT PRIMARY KEY,
   waarde TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS ai_gebruik (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tijd TEXT NOT NULL DEFAULT '',
+  gebruiker TEXT NOT NULL DEFAULT '',
+  actie TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  tokens_in INTEGER NOT NULL DEFAULT 0,
+  tokens_uit INTEGER NOT NULL DEFAULT 0,
+  kosten REAL NOT NULL DEFAULT 0,
+  persoon_id INTEGER
+);
 CREATE TABLE IF NOT EXISTS gebruikers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   naam TEXT NOT NULL,
@@ -140,6 +153,60 @@ const sleutel = (k, std = '') => {
 };
 const zetSleutel = (k, v) =>
   db.prepare('INSERT INTO instellingen (sleutel, waarde) VALUES (?, ?) ON CONFLICT(sleutel) DO UPDATE SET waarde = excluded.waarde').run(k, String(v));
+
+/* ------------------------------------------------------------------- AI */
+
+// De sleutel komt uit de omgeving of uit Beheer → AI. Nooit uit de browser
+// terug naar buiten: de client ziet alleen óf er een sleutel staat.
+ai.stelSleutel(() => process.env.OPENROUTER_API_KEY || sleutel('ai_sleutel'));
+
+const aiModel = () => sleutel('ai_model', ai.MODELLEN.standaard);
+const aiLimiet = () => Math.max(1, Math.min(2000, Number(sleutel('ai_daglimiet', '200')) || 200));
+ai.stelModel(() => aiModel());
+
+function aiVandaag() {
+  const dag = new Date().toISOString().slice(0, 10);
+  const r = db.prepare(`SELECT COUNT(*) AS oproepen, COALESCE(SUM(tokens_in),0) AS tokens_in,
+    COALESCE(SUM(tokens_uit),0) AS tokens_uit, COALESCE(SUM(kosten),0) AS kosten
+    FROM ai_gebruik WHERE substr(tijd,1,10) = ?`).get(dag);
+  return { oproepen: r.oproepen, tokens_in: r.tokens_in, tokens_uit: r.tokens_uit,
+    kosten: Math.round(r.kosten * 10000) / 10000 };
+}
+
+function aiTotaal() {
+  const r = db.prepare(`SELECT COUNT(*) AS oproepen, COALESCE(SUM(kosten),0) AS kosten FROM ai_gebruik`).get();
+  return { oproepen: r.oproepen, kosten: Math.round(r.kosten * 10000) / 10000 };
+}
+
+function noteerAi(s, actie, gebruik, persoonId = null) {
+  const g = gebruik || {};
+  db.prepare(`INSERT INTO ai_gebruik (tijd, gebruiker, actie, model, tokens_in, tokens_uit, kosten, persoon_id)
+    VALUES (?,?,?,?,?,?,?,?)`).run(nu(), s ? s.gebruiker || '' : '', actie, String(g.model || ''),
+    Number(g.in) || 0, Number(g.uit) || 0, Number(g.kosten) || 0, persoonId ? heel(persoonId) : null);
+}
+
+/** De rem: nooit meer oproepen dan de beheerder per dag toestaat. */
+function aiRem() {
+  const vandaag = aiVandaag();
+  if (vandaag.oproepen >= aiLimiet()) {
+    return `De daglimiet van ${aiLimiet()} AI-oproepen is bereikt. Pas hem aan in Beheer → AI.`;
+  }
+  return '';
+}
+
+function aiStatus() {
+  return {
+    aan: ai.aan(),
+    sleutel_gezet: Boolean((process.env.OPENROUTER_API_KEY || sleutel('ai_sleutel')).trim()),
+    sleutel_uit_omgeving: Boolean(process.env.OPENROUTER_API_KEY),
+    model: aiModel(),
+    standaard_model: ai.MODELLEN.standaard,
+    modellen: ai.MODELLEN,
+    daglimiet: aiLimiet(),
+    vandaag: aiVandaag(),
+    totaal: aiTotaal(),
+  };
+}
 
 function json(res, code, obj) {
   const tekst = JSON.stringify(obj);
@@ -199,6 +266,22 @@ const jaarVan = (d) => {
   const m = String(d || '').match(/(\d{4})/);
   return m ? Number(m[1]) : null;
 };
+
+/** "Jan van der Werff" → voornamen, tussenvoegsels, achternaam. */
+const TUSSENVOEGSEL = /^(van|von|de|der|den|ter|te|ten|du|da|di|del|della|la|le|'t|in|op|onder|uit|aan|bij|over)$/i;
+function splitsNaam(naamIn) {
+  const delen = String(naamIn || '').trim().replace(/\s+/g, ' ').split(' ').filter(Boolean);
+  if (!delen.length) return { voornamen: '', tussenvoegsels: '', achternaam: '' };
+  if (delen.length === 1) return { voornamen: delen[0], tussenvoegsels: '', achternaam: '' };
+  let achternaam = delen[delen.length - 1];
+  let rest = delen.slice(0, -1);
+  let tussen = '';
+  while (rest.length > 1 && TUSSENVOEGSEL.test(rest[rest.length - 1])) {
+    tussen = [rest[rest.length - 1], tussen].filter(Boolean).join(' ');
+    rest = rest.slice(0, -1);
+  }
+  return { voornamen: rest.join(' '), tussenvoegsels: tussen, achternaam };
+}
 /** '12-04-1887' | '1887-04-12' | '1887-04' | '1887' → sorteerbare ISO-tekst. */
 function datumIso(d) {
   const t = String(d || '').trim();
@@ -1314,6 +1397,161 @@ async function api(req, res, pad, methode, url, s, ip = '') {
     return json(res, 200, { ok: true });
   }
 
+  /* ---- AI-onderzoekshulp ---- */
+  if (pad === '/api/ai' && methode === 'GET') return json(res, 200, aiStatus());
+  if (pad === '/api/ai' && methode === 'PATCH') {
+    const nee = eisBeheerder(res, s);
+    if (nee) return nee;
+    const body = await leesBody(req, 4096);
+    const gewijzigd = [];
+    if (body.sleutel !== undefined) {
+      const k = String(body.sleutel || '').trim();
+      if (k && !/^sk-or-[A-Za-z0-9._~-]{10,}$/.test(k)) {
+        return fout(res, 400, 'Dat lijkt geen OpenRouter-sleutel; die begint met sk-or-.');
+      }
+      zetSleutel('ai_sleutel', k);
+      gewijzigd.push(k ? 'sleutel gezet' : 'sleutel gewist');
+    }
+    if (body.model !== undefined) {
+      zetSleutel('ai_model', schoon(body.model, 80) || ai.MODELLEN.standaard);
+      gewijzigd.push('model');
+    }
+    if (body.daglimiet !== undefined) {
+      zetSleutel('ai_daglimiet', String(Math.max(1, Math.min(2000, Number(body.daglimiet) || 200))));
+      gewijzigd.push('daglimiet');
+    }
+    if (gewijzigd.length) logActie(s, 'ai-ingesteld', 'app', gewijzigd.join(', '), ip);
+    return json(res, 200, aiStatus());
+  }
+
+  const mAiPlan = pad.match(/^\/api\/ai\/plan\/(\d+)$/);
+  if (mAiPlan && methode === 'GET') {
+    const p = persoon(Number(mAiPlan[1]));
+    if (!p) return fout(res, 404, 'Persoon niet gevonden');
+    const rem = aiRem();
+    if (rem) return fout(res, 429, rem);
+    try {
+      const uitslag = await onderzoekshulp.plan(p, { force: url.searchParams.get('force') === '1' });
+      if (uitslag.mag) {
+        noteerAi(s, 'plan', uitslag.gebruik, p.id);
+        logActie(s, 'ai-plan', p.naam, `${uitslag.bronnen.length} bronnen · ${uitslag.plan.gaten.length} gaten`, ip);
+      }
+      return json(res, 200, uitslag);
+    } catch (e) {
+      if (e instanceof ai.AiFout) return fout(res, 502, e.message);
+      throw e;
+    }
+  }
+
+  const mAiAkte = pad.match(/^\/api\/ai\/akte\/(\d+)$/);
+  if (mAiAkte && methode === 'POST') {
+    const p = persoon(Number(mAiAkte[1]));
+    if (!p) return fout(res, 404, 'Persoon niet gevonden');
+    const rem = aiRem();
+    if (rem) return fout(res, 429, rem);
+    const body = await leesBody(req, 512 * 1024);
+    try {
+      const uitslag = await onderzoekshulp.leesAkte(
+        { url: schoon(body.url, 500), tekst: String(body.tekst || '').slice(0, 40000) }, p,
+      );
+      if (uitslag.mag) {
+        noteerAi(s, 'akte', uitslag.gebruik, p.id);
+        logActie(s, 'ai-akte', p.naam, `${uitslag.akte.aktesoort} · ${uitslag.akte.zekerheid}`, ip);
+      }
+      return json(res, 200, uitslag);
+    } catch (e) {
+      if (e instanceof ai.AiFout) return fout(res, 502, e.message);
+      return fout(res, 400, e.message || 'De akte kon niet gelezen worden.');
+    }
+  }
+
+  const mAiOordeel = pad.match(/^\/api\/ai\/oordeel\/(\d+)$/);
+  if (mAiOordeel && methode === 'POST') {
+    const p = persoon(Number(mAiOordeel[1]));
+    if (!p) return fout(res, 404, 'Persoon niet gevonden');
+    const rem = aiRem();
+    if (rem) return fout(res, 429, rem);
+    const body = await leesBody(req);
+    try {
+      const uitslag = await onderzoekshulp.beoordeelVondsten(p, body.vondsten || []);
+      if (uitslag.mag) {
+        noteerAi(s, 'oordeel', uitslag.gebruik, p.id);
+        logActie(s, 'ai-oordeel', p.naam, `${uitslag.oordelen.length} vondsten beoordeeld`, ip);
+      }
+      return json(res, 200, uitslag);
+    } catch (e) {
+      if (e instanceof ai.AiFout) return fout(res, 502, e.message);
+      throw e;
+    }
+  }
+
+  const mAiOvernemen = pad.match(/^\/api\/ai\/akte\/(\d+)\/overnemen$/);
+  if (mAiOvernemen && methode === 'POST') {
+    const p = persoon(Number(mAiOvernemen[1]));
+    if (!p) return fout(res, 404, 'Persoon niet gevonden');
+    const body = await leesBody(req);
+    const akte = body.akte || {};
+    const citaat = schoon(akte.citaat, 900);
+    if (!citaat) return fout(res, 400, 'Een akte zonder citaat nemen we niet over; er moet iets staan dat je kunt nalopen.');
+
+    const voorstel = onderzoekshulp.bouwAkteVoorstel({
+      aktesoort: schoon(akte.aktesoort, 80),
+      datum: schoon(akte.datum, 20),
+      plaats: schoon(akte.plaats, 120),
+      archief: schoon(akte.archief, 160),
+      aktenummer: schoon(akte.aktenummer, 60),
+      personen: Array.isArray(akte.personen) ? akte.personen.slice(0, 12) : [],
+      ouders: Array.isArray(akte.ouders) ? akte.ouders.slice(0, 4) : [],
+      getuigen: Array.isArray(akte.getuigen) ? akte.getuigen.slice(0, 8) : [],
+      citaat,
+    }, p);
+
+    voorstel.bron.url = schoon(body.url || (body.bron && body.bron.url), 500);
+    const b = db.prepare(`INSERT INTO bronnen (titel, soort, auteur, jaar, url, bewaarplaats, citaat) VALUES (?,?,?,?,?,?,?)`)
+      .run(voorstel.bron.titel, voorstel.bron.soort, voorstel.bron.auteur, voorstel.bron.jaar,
+        voorstel.bron.url, voorstel.bron.bewaarplaats, voorstel.bron.citaat);
+    const bronId = Number(b.lastInsertRowid);
+    db.prepare(`INSERT INTO gebeurtenissen (persoon_id, soort, datum, plaats, omschrijving, bron_id) VALUES (?,?,?,?,?,?)`)
+      .run(p.id, voorstel.gebeurtenis.soort, voorstel.gebeurtenis.datum, voorstel.gebeurtenis.plaats,
+        voorstel.gebeurtenis.omschrijving, bronId);
+    const velden = Object.entries(voorstel.velden);
+    if (velden.length) {
+      db.prepare(`UPDATE personen SET ${velden.map(([k]) => `${k} = ?`).join(', ')}, gewijzigd = ? WHERE id = ?`)
+        .run(...velden.map(([, w]) => w), nu(), p.id);
+    }
+
+    // Ouders uit de akte: alleen als de gebruiker dat aanvinkt, en nooit dubbel.
+    const toegevoegd = [];
+    if (body.ouders) {
+      const bestaande = oudersVan(p.id).map((o) => o.persoon.naam.toLowerCase());
+      for (const o of voorstel.personen) {
+        if (toegevoegd.length >= 2) break;
+        if (!o.naam || bestaande.includes(o.naam.toLowerCase())) continue;
+        const delen = splitsNaam(o.naam);
+        if (!delen.achternaam && !delen.voornamen) continue;
+        const r = db.prepare(`INSERT INTO personen (voornamen, roepnaam, tussenvoegsels, achternaam, geslacht,
+          beroep, aangemaakt, gewijzigd) VALUES (?,?,?,?,?,?,?,?)`)
+          .run(delen.voornamen, '', delen.tussenvoegsels, delen.achternaam,
+            o.rol === 'moeder' ? 'v' : 'm', o.beroep || '', nu(), nu());
+        const ouderId = Number(r.lastInsertRowid);
+        db.prepare(`INSERT INTO relaties (soort, persoon_a, persoon_b, rol) VALUES ('ouder', ?, ?, ?)`)
+          .run(p.id, ouderId, o.rol === 'moeder' ? 'moeder' : 'vader');
+        db.prepare(`INSERT INTO gebeurtenissen (persoon_id, soort, datum, plaats, omschrijving, bron_id) VALUES (?,?,?,?,?,?)`)
+          .run(ouderId, 'anders', '', '', `Genoemd als ${o.rol} in ${voorstel.bron.titel}`, bronId);
+        toegevoegd.push({ id: ouderId, naam: o.naam, rol: o.rol });
+      }
+    }
+
+    logActie(s, 'ai-akte-overnemen', p.naam,
+      `${voorstel.gebeurtenis.soort} ${voorstel.gebeurtenis.datum}${toegevoegd.length ? ` · ${toegevoegd.length} ouder(s)` : ''}`.trim(), ip);
+    return json(res, 200, {
+      ok: true,
+      velden: Object.keys(voorstel.velden),
+      ouders: toegevoegd,
+      persoon: persoonVolledig(p.id),
+    });
+  }
+
   /* ---- alles leegmaken (alleen beheerder, met wachtwoord) ---- */
   if (pad === '/api/leegmaken' && methode === 'POST') {
     const nee = eisBeheerder(res, s);
@@ -1481,6 +1719,7 @@ async function api(req, res, pad, methode, url, s, ip = '') {
       familie_naam: sleutel('familie_naam', ''),
       ondertitel: sleutel('ondertitel', 'Jouw familie, jouw verhaal'),
       openbaar: OPENBAAR,
+      ai: aiStatus(),
     });
   }
   if (pad === '/api/instellingen' && methode === 'PATCH') {

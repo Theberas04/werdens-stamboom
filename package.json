@@ -1,6 +1,6 @@
 {
   "name": "werdens-stamboom",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Werdens Stamboom — zelf-gehoste genealogie-app (MyHeritage-stijl) in Werdens Media-huisstijl",
   "private": true,
   "main": "server.js",

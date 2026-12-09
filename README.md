@@ -140,6 +140,34 @@ In de demo is één persoon niet fictief: **Aalbert Willem van Dalen** († 27 j
 komt uit een echte akte van het Stadsarchief Rotterdam. Open hem en druk op *Zoek in archieven* om te
 zien hoe de app diezelfde akte terugvindt — 100%, met de bron erbij.
 
+## AI-onderzoekshulp (OpenRouter)
+
+Onder de archiefzoeker staat **AI-onderzoekshulp**. Die werkt op een OpenRouter-sleutel van jouw eigen
+account: **Beheer → AI-onderzoekshulp**, sleutel plakken (begint met `sk-or-`), model kiezen, en klaar.
+De sleutel gaat nooit naar de browser terug en elke oproep wordt met tokens en kosten in het logboek
+gezet, met een daglimiet als noodrem (standaard 200 oproepen).
+
+Drie dingen doet hij, en alle drie zijn ze een *voorstel* — nooit een automatische wijziging:
+
+- **Zoekplan.** De app zoekt de plaatsen op via OpenStreetMap, weet daardoor in welk land je zoekt, en
+  de AI zegt welke archieven en portalen je moet proberen, in welke taal (Latijn bij Brabantse
+  kerkboeken, Duits bij Niederdeutsche akten), welke schrijfwijzen er bestaan, welke akte je als eerste
+  moet zoeken en welke schakels in je keten ontbreken. Bij elke bron staat een kant-en-klare zoekterm en
+  een knop naar die bron. De links bouwt de app zelf uit een vaste lijst portalen (Open Archieven,
+  WieWasWie, Delpher, FamilySearch, Matricula, Digitalarkivet, Astia, Geneanet, Archives Portal
+  Europe) — de AI kan dus geen verzonnen adres in de app zetten.
+- **Akte lezen.** Plak het webadres van een akte of index, of de tekst zelf, en de AI haalt er de
+  personen, ouders, getuigen, plaats, datum, het archief en het aktenummer uit, met een letterlijk
+  citaat. Daarna zie je of het bij deze persoon past en waarom. **Overnemen** zet de gebeurtenis en de
+  bron in de stamboom; **Overnemen + ouders erbij** maakt ook de vader en moeder aan die in de akte
+  genoemd worden. Zonder citaat neemt de app niets over.
+- **Vondsten wegen.** Na een gewone archiefzoek vindt de AI per vondst het sterkste argument vóór en
+  tegen, in gewone taal, in plaats van alleen een percentage.
+
+Bewust niet: de AI verzint geen akten of aktenummers (elke prompt zegt dat met zoveel woorden), en
+**levende personen** gaan er niet in — geen plan, geen akte, geen oordeel. Wat hij zeker weet, zegt hij;
+wat hij vermoedt, heet een vermoeden.
+
 ## Verwijderen
 
 Als beheerder kun je alles wat je hebt aangemaakt ook weer weghalen:
@@ -261,6 +289,12 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
 | `GET /api/pdf/boek?persoon=&generaties=` | familieboek als PDF |
 | `GET /api/onderzoek/:id?force=1` | zelf zoeken in Open Archieven, met score per vondst |
 | `POST /api/onderzoek/:id/overnemen`, `POST /api/onderzoek/:id/negeren` | vondst overnemen of laten liggen |
+| `GET /api/ai` | AI-status: aan/uit, model, daglimiet, verbruik vandaag (nooit de sleutel) |
+| `PATCH /api/ai` | sleutel, model of daglimiet zetten (beheerder) |
+| `GET /api/ai/plan/:id?force=1` | zoekplan over Nederlandse en buitenlandse archieven |
+| `POST /api/ai/akte/:id` | akte lezen van een URL (`url`) of geplakte tekst (`tekst`) |
+| `POST /api/ai/akte/:id/overnemen` | akte overnemen, met `ouders: true` ook de ouders |
+| `POST /api/ai/oordeel/:id` | vondsten laten wegen, met uitleg per vondst |
 | `GET/POST /api/gebruikers`, `PATCH/DELETE /api/gebruikers/:id` | accounts en rollen (beheerder) |
 | `GET /api/update`, `POST /api/update`, `POST /api/update/terug` | zelf bijwerken (beheerder) |
 | `GET /api/logboek?limit=&gebruiker=&actie=` | logboek (beheerder) |
@@ -278,6 +312,7 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
 | `ADMIN_PASSWORD` | gegenereerd | wachtwoord voor de eerste start |
 | `OPENBAAR` | `0` | `1` = lezen zonder login (alleen op een besloten netwerk) |
 | `KOEKJE_BEVEILIGD` | `0` | `1` achter https |
+| `OPENROUTER_API_KEY` | leeg | AI-sleutel; mag ook via Beheer → AI (dan bewaart de app hem in de database) |
 
 ## Privacy en gegevens
 
@@ -285,7 +320,12 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
   levende mensen. `OPENBAAR=1` maakt lezen openbaar (bedoeld voor een besloten netwerk).
 - Foto's en de database staan in `data/`; de repository bevat alleen de fictieve demo-data van `scripts/seed-demo.js`.
 - De demo-familie Van Dalen is verzonnen; de portretten zijn getekende cameeën, geen echte mensen.
-- Geen externe diensten, geen telemetrie, geen API-sleutels nodig.
+- Geen telemetrie, geen advertenties, geen tracking.
+- **De AI is de enige uitzondering en die zet je zelf aan.** Zonder OpenRouter-sleutel verlaat er niets
+  de container. Zet je hem aan, dan gaat per oproep alleen het profiel van de persoon waar je op werkt
+  (naam, data, plaatsen, beroep — geen foto's, geen adressen) plus de akte-tekst die jij plakt naar
+  OpenRouter, dat de vraag doorstuurt naar het gekozen model. Levende personen gaan er nooit in. Zet de
+  sleutel uit (veld leegmaken) als je dat niet wilt.
 
 ## Licentie
 
