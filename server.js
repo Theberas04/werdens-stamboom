@@ -890,6 +890,28 @@ function gedcomVanAlles() {
   return regels.join('\n') + '\n';
 }
 
+/** Een GEDCOM-naam is `Voornamen/Achternaam/`, maar de spatie vóór de streep ontbreekt vaak
+ *  (`Thomas Johannes Jacobus/Werdens/`). Haal achternaam en voornamen er dus zelf uit; een
+ *  expliciete `2 GIVN`/`2 SURN` gaat vóór wat tussen de strepen staat. */
+function gedcomNaam(naamIn, givn = '', surn = '') {
+  const tekst = String(naamIn || '').replace(/\s+/g, ' ').trim();
+  const m = tekst.match(/^([^/]*)\/([^/]*)(?:\/(.*))?$/);
+  let voor = m ? m[1].trim() : tekst.replace(/\//g, ' ');
+  let achter = m ? m[2].trim() : '';
+  const schoner = (s) => String(s || '').replace(/\//g, ' ').replace(/\s+/g, ' ').trim();
+  if (schoner(givn)) voor = schoner(givn);
+  if (schoner(surn)) achter = schoner(surn);
+  if (!achter && !m) {
+    // Geen strepen en geen SURN: `Achternaam, Voornamen` of anders alles als voornamen (nooit weggooien).
+    const komma = voor.match(/^([^,]+),\s*(.+)$/);
+    if (komma) { achter = komma[1].trim(); voor = komma[2].trim(); }
+  }
+  return { voornamen: schoner(voor), achternaam: schoner(achter) };
+}
+
+/** GEDCOM-tags die geen persoonsveld zijn maar een eigen gebeurtenis. */
+const GEDCOM_GEBEURTENIS = { CHR: 'doop', BAPM: 'doop', BURI: 'begraven', CREM: 'begraven', RESI: 'verhuizing' };
+
 /** Leest een GEDCOM 5.5.1-bestand en voegt de personen/gezinnen toe. */
 function importeerGedcom(tekst) {
   const regels = String(tekst).split(/\r?\n/);
@@ -907,7 +929,7 @@ function importeerGedcom(tekst) {
     if (niveau === 0) {
       laatsteTag = null;
       if (kenteken && tag === 'INDI') {
-        huidig = { id: kenteken, type: 'INDI', naam: '', givn: '', surn: '', sex: '', geb: '', gebpl: '', sterf: '', sterfpl: '', beroep: '', notitie: '', ouders: null, gezinnen: [] };
+        huidig = { id: kenteken, type: 'INDI', naam: '', givn: '', surn: '', nick: '', sex: '', geb: '', gebpl: '', sterf: '', sterfpl: '', beroep: '', notitie: '', ouders: null, gezinnen: [], gebeurtenissen: [] };
         indi.set(kenteken, huidig);
       } else if (kenteken && tag === 'FAM') {
         huidig = { id: kenteken, type: 'FAM', man: null, vrouw: null, kinderen: [], huw: '', huwpl: '' };
@@ -924,9 +946,11 @@ function importeerGedcom(tekst) {
       if (waar[veld] === undefined || waar[veld] === '') waar[veld] = tekstWaarde;
     };
     if (waar.type === 'INDI') {
-      if (tag === 'NAME') { waar.naam = waarde.replace(/\//g, '').replace(/\s+/g, ' ').trim(); laatsteTag = 'NAME'; }
+      const laatsteExtra = () => waar.gebeurtenissen[waar.gebeurtenissen.length - 1];
+      if (tag === 'NAME') { waar.naam = waarde.replace(/\s+/g, ' ').trim(); laatsteTag = 'NAME'; }
       else if (tag === 'GIVN' && laatsteTag === 'NAME') waar.givn = waarde;
       else if (tag === 'SURN' && laatsteTag === 'NAME') waar.surn = waarde;
+      else if (tag === 'NICK' && (laatsteTag === 'NAME' || niveau === 1)) waar.nick = waarde;
       else if (tag === 'SEX') waar.sex = waarde;
       else if (tag === 'DATE' && laatsteTag === 'BIRT') bewaar('geb');
       else if (tag === 'PLAC' && laatsteTag === 'BIRT') bewaar('gebpl');
@@ -936,6 +960,13 @@ function importeerGedcom(tekst) {
       else if (tag === 'NOTE') bewaar('notitie', (waar.notitie ? waar.notitie + ' ' : '') + waarde);
       else if (tag === 'FAMC') waar.ouders = waarde;
       else if (tag === 'FAMS') waar.gezinnen.push(waarde);
+      else if (GEDCOM_GEBEURTENIS[tag]) {
+        waar.gebeurtenissen.push({ soort: GEDCOM_GEBEURTENIS[tag], datum: '', plaats: '' });
+        laatsteTag = tag;
+      } else if (laatsteTag && GEDCOM_GEBEURTENIS[laatsteTag] && waar.gebeurtenissen.length) {
+        if (tag === 'DATE') laatsteExtra().datum = waarde;
+        else if (tag === 'PLAC') laatsteExtra().plaats = waarde;
+      }
     } else {
       if (tag === 'HUSB') waar.man = waarde;
       else if (tag === 'WIFE') waar.vrouw = waarde;
@@ -959,32 +990,100 @@ function importeerGedcom(tekst) {
 
   let toegevoegd = 0;
   let bijgewerkt = 0;
+  let gebeurtenissen = 0;
   const nieuweIds = new Map();
-  const zoekBestaand = (p) => {
-    if (!p.givn && !p.surn) return null;
+  const zoekBestaand = (voor, achter) => {
+    if (!voor && !achter) return null;
     return db.prepare(`SELECT id FROM personen WHERE lower(voornamen)=lower(?) AND lower(tussenvoegsels||' '||achternaam)=lower(?) OR (lower(voornamen)=lower(?) AND lower(achternaam)=lower(?)) LIMIT 1`)
-      .get(p.givn, p.surn, p.givn, p.surn) || null;
+      .get(voor, achter, voor, achter) || null;
   };
   const splits = (surn) => {
     const delen = String(surn || '').split(/\s+/).filter(Boolean);
     if (delen.length <= 1) return ['', delen[0] || ''];
     return [delen.slice(0, -1).join(' '), delen[delen.length - 1]];
   };
+  const zonderSpaties = (s) => String(s || '').toLowerCase().replace(/\s+/g, '');
+  /** Een rij die een eerdere import zónder achternaam achterliet (de naam werd afgekapt). */
+  const zoekBeschadigd = (voor, achter, geboorte) => {
+    if (!achter) return null;
+    const kandidaten = db.prepare(`SELECT id, voornamen, achternaam, geboortedatum FROM personen
+      WHERE achternaam = '' AND tussenvoegsels = '' AND voornamen <> ''`).all();
+    const nieuw = zonderSpaties(voor + achter);
+    for (const k of kandidaten) {
+      const oud = zonderSpaties(k.voornamen);
+      const past = nieuw.startsWith(oud) || oud.startsWith(zonderSpaties(voor)) || zonderSpaties(voor).startsWith(oud);
+      if (!past) continue;
+      if (geboorte && k.geboortedatum && k.geboortedatum !== geboorte) continue;
+      return k;
+    }
+    return null;
+  };
+  /** Vult alleen wat leeg is; nooit bestaande inhoud overschrijven. */
+  const vulAan = (persoonId, waarden, { vervangVoornamen = '' } = {}) => {
+    const kolommen = [];
+    const waardenLijst = [];
+    for (const [k, v] of Object.entries(waarden)) {
+      if (!v) continue;
+      const rij = db.prepare(`SELECT ${k} AS v FROM personen WHERE id = ?`).get(persoonId);
+      if (!rij || String(rij.v || '').trim() !== '') continue;
+      kolommen.push(`${k} = ?`);
+      waardenLijst.push(v);
+    }
+    if (vervangVoornamen) {
+      kolommen.push('voornamen = ?');
+      waardenLijst.push(vervangVoornamen);
+    }
+    if (!kolommen.length) return 0;
+    db.prepare(`UPDATE personen SET ${kolommen.join(', ')}, gewijzigd = ? WHERE id = ?`)
+      .run(...waardenLijst, nu(), persoonId);
+    return kolommen.length;
+  };
+  const bewaarGebeurtenissen = (persoonId, lijst) => {
+    for (const ev of lijst || []) {
+      if (!ev.datum && !ev.plaats) continue;
+      const datum = isoVan(ev.datum);
+      const bestaat = db.prepare('SELECT id FROM gebeurtenissen WHERE persoon_id = ? AND soort = ? AND datum = ? AND plaats = ?')
+        .get(persoonId, ev.soort, datum, ev.plaats);
+      if (bestaat) continue;
+      db.prepare('INSERT INTO gebeurtenissen (persoon_id, soort, datum, plaats, omschrijving) VALUES (?,?,?,?,?)')
+        .run(persoonId, ev.soort, datum, ev.plaats, 'Uit GEDCOM-import');
+      gebeurtenissen += 1;
+    }
+  };
   for (const [kenteken, p] of indi) {
-    const [tussen, achter] = splits(p.surn);
-    const voornamen = p.givn || p.naam.split(' ').slice(0, -1).join(' ') || p.naam;
-    const bestaand = zoekBestaand({ givn: voornamen, surn: p.surn });
+    const { voornamen, achternaam } = gedcomNaam(p.naam, p.givn, p.surn);
+    const [tussen, achter] = splits(achternaam);
+    const geboorte = isoVan(p.geb);
+    const waarden = {
+      roepnaam: p.nick, geslacht: p.sex === 'F' ? 'v' : p.sex === 'M' ? 'm' : '',
+      tussenvoegsels: tussen, achternaam: achter,
+      geboortedatum: geboorte, geboorteplaats: p.gebpl,
+      sterfdatum: isoVan(p.sterf), sterfplaats: p.sterfpl, beroep: p.beroep, bio: p.notitie,
+    };
+    const bestaand = zoekBestaand(voornamen, [tussen, achter].filter(Boolean).join(' '));
     if (bestaand) {
       nieuweIds.set(kenteken, bestaand.id);
-      bijgewerkt += 1;
+      if (vulAan(bestaand.id, waarden)) bijgewerkt += 1;
+      bewaarGebeurtenissen(bestaand.id, p.gebeurtenissen);
+      continue;
+    }
+    // Een eerdere import liet hier een achternaamloze, afgekapte naam achter: aanvullen, geen dubbel.
+    const beschadigd = zoekBeschadigd(voornamen, achter, geboorte);
+    if (beschadigd) {
+      nieuweIds.set(kenteken, beschadigd.id);
+      const voller = voornamen && zonderSpaties(voornamen) !== zonderSpaties(beschadigd.voornamen)
+        ? voornamen : '';
+      if (vulAan(beschadigd.id, waarden, { vervangVoornamen: voller })) bijgewerkt += 1;
+      bewaarGebeurtenissen(beschadigd.id, p.gebeurtenissen);
       continue;
     }
     const r = db.prepare(`INSERT INTO personen (voornamen, roepnaam, tussenvoegsels, achternaam, geslacht,
       geboortedatum, geboorteplaats, sterfdatum, sterfplaats, beroep, bio, aangemaakt, gewijzigd)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      voornamen, '', tussen, achter, p.sex === 'F' ? 'v' : p.sex === 'M' ? 'm' : '',
-      isoVan(p.geb), p.gebpl, isoVan(p.sterf), p.sterfpl, p.beroep, p.notitie, nu(), nu());
+      voornamen, p.nick, tussen, achter, p.sex === 'F' ? 'v' : p.sex === 'M' ? 'm' : '',
+      geboorte, p.gebpl, isoVan(p.sterf), p.sterfpl, p.beroep, p.notitie, nu(), nu());
     nieuweIds.set(kenteken, Number(r.lastInsertRowid));
+    bewaarGebeurtenissen(Number(r.lastInsertRowid), p.gebeurtenissen);
     toegevoegd += 1;
   }
   let relaties = 0;
@@ -1011,7 +1110,7 @@ function importeerGedcom(tekst) {
       }
     }
   }
-  return { personen: toegevoegd, bijgewerkt, relaties };
+  return { personen: toegevoegd, bijgewerkt, relaties, gebeurtenissen };
 }
 
 /* ---------------------------------------------------------------- routes */
@@ -1275,7 +1374,8 @@ async function api(req, res, pad, methode, url, s, ip = '') {
     const body = await leesBody(req, 24 * 1024 * 1024);
     if (!body.gedcom || !/0\s+HEAD/.test(body.gedcom)) return fout(res, 400, 'Dit lijkt geen GEDCOM-bestand (geen HEAD-regel).');
     const uitkomst = importeerGedcom(body.gedcom);
-    logActie(s, 'gedcom-import', 'bestand', `${uitkomst.personen} personen, ${uitkomst.relaties} relaties`, ip);
+    logActie(s, 'gedcom-import', 'bestand',
+      `${uitkomst.personen} personen, ${uitkomst.bijgewerkt} aangevuld, ${uitkomst.relaties} relaties, ${uitkomst.gebeurtenissen} gebeurtenissen`, ip);
     return json(res, 200, { ok: true, ...uitkomst });
   }
 

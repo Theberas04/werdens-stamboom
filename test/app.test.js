@@ -219,7 +219,7 @@ test('GEDCOM exporteren levert kop, personen en gezinnen', () => {
   assert.match(tekst, /0 @F1@ FAM/);
 });
 
-test('GEDCOM importeren voegt nieuwe personen toe en slaat bestaande over', async () => {
+test('GEDCOM importeren voegt nieuwe personen toe en vult bestaande aan', async () => {
   const gedcom = `0 HEAD
 1 CHAR UTF-8
 0 @I1@ INDI
@@ -260,10 +260,67 @@ test('GEDCOM importeren voegt nieuwe personen toe en slaat bestaande over', asyn
   assert.strictEqual(pieter.geboortedatum, '1888-05-12');
   assert.strictEqual(pieter.geboorteplaats, 'Kampen');
 
-  // tweede keer importeren voegt niets toe
+  // tweede keer importeren voegt niets toe en vult niets aan
   const nog = await verzoek('/api/gedcom', { method: 'POST', body: JSON.stringify({ gedcom }) });
   assert.strictEqual(nog.data.personen, 0);
-  assert.strictEqual(nog.data.bijgewerkt, 3);
+  assert.strictEqual(nog.data.bijgewerkt, 0);
+});
+
+test('een export zonder GIVN/SURN houdt de achternaam tussen de strepen vast', async () => {
+  const gedcom = `0 HEAD
+1 SOUR ALDFAER
+2 VERS 11.0
+0 @I1@ INDI
+1 NAME Thomas Johannes Jacobus/Werdens/
+2 NICK Tom
+1 SEX M
+1 BIRT
+2 DATE 26 APR 2004
+2 PLAC Sittard
+1 CHR
+2 DATE 12 MAY 2004
+2 PLAC Sittard
+0 TRLR
+`;
+  const r = await verzoek('/api/gedcom', { method: 'POST', body: JSON.stringify({ gedcom }) });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.data.personen, 1);
+  assert.strictEqual(r.data.gebeurtenissen, 1);
+  const zoek = await verzoek('/api/zoek?q=Werdens');
+  assert.strictEqual(zoek.data.personen.length, 1);
+  const thomas = zoek.data.personen[0];
+  assert.strictEqual(thomas.voornamen, 'Thomas Johannes Jacobus');
+  assert.strictEqual(thomas.achternaam, 'Werdens');
+  assert.strictEqual(thomas.roepnaam, 'Tom');
+  assert.strictEqual(thomas.geboortedatum, '2004-04-26');
+  const detail = await verzoek('/api/personen/' + thomas.id);
+  assert.ok(detail.data.gebeurtenissen.some((g) => g.soort === 'doop' && g.datum === '2004-05-12'),
+    'de doop uit de akte staat niet in de tijdlijn');
+});
+
+test('een rij zonder achternaam wordt bij de volgende import aangevuld, niet gedupliceerd', async () => {
+  const p = await verzoek('/api/personen', {
+    method: 'POST', body: JSON.stringify({ voornamen: 'Gerrit', geboortedatum: '1899-01-02' }),
+  });
+  assert.strictEqual(p.status, 201);
+  const gedcom = `0 HEAD
+0 @I7@ INDI
+1 NAME Gerrit Jansen/Jansen/
+1 SEX M
+1 BIRT
+2 DATE 2 JAN 1899
+2 PLAC Kampen
+0 TRLR
+`;
+  const r = await verzoek('/api/gedcom', { method: 'POST', body: JSON.stringify({ gedcom }) });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.data.personen, 0, 'geen tweede Gerrit');
+  assert.strictEqual(r.data.bijgewerkt, 1, 'de bestaande rij is aangevuld');
+  const zoek = await verzoek('/api/zoek?q=Gerrit');
+  assert.strictEqual(zoek.data.personen.length, 1);
+  assert.strictEqual(zoek.data.personen[0].voornamen, 'Gerrit Jansen');
+  assert.strictEqual(zoek.data.personen[0].achternaam, 'Jansen');
+  assert.strictEqual(zoek.data.personen[0].geboorteplaats, 'Kampen');
 });
 
 test('een leeg bestand wordt als GEDCOM geweigerd', async () => {

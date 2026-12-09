@@ -31,6 +31,10 @@ een interactieve stamboom — met GEDCOM-import en -export, zodat je nergens vas
 - **Onderzoek in archieven** — de app zoekt zelf in de indexen van Open Archieven (dertig Nederlandse
   archieven) naar akten bij een persoon, en legt de vondsten als voorstel klaar: met rol, datum, plaats,
   archief, een zekerheidsscore en een link naar de akte. Niets wordt automatisch overgenomen.
+- **GEDCOM in en uit** — neemt een export van MyHeritage, Aldfaer of Ancestry in één keer over:
+  voornamen, tussenvoegsels en achternaam uit `1 NAME ... /Achternaam/` (ook zonder `2 GIVN`/`2 SURN`),
+  roepnaam uit `2 NICK`, doop, begrafenis en verhuizing als gebeurtenis, en gezinnen als relaties.
+  Een tweede import vult aan wat ontbreekt in plaats van een dubbel te maken.
 - **Accounts en rollen** — kijker (leest), bijdrager (voegt toe en wijzigt), beheerder (alles,
   inclusief accounts, instellingen en GEDCOM-import). Ieder account heeft een eigen wachtwoord.
 - **Logboek** — wie logde in, wie wijzigde welke persoon, wie uploadde of verwijderde iets, en welke
