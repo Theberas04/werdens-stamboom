@@ -356,11 +356,14 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
 
 ## Gerelateerde projecten
 
-Bekeken als inspiratie voor de functielijst en de gegevensuitwisseling; er is geen code uit die projecten overgenomen.
+Bekeken als inspiratie voor de functielijst, de visualisatie en de gegevensuitwisseling; er is geen code uit die projecten overgenomen.
 
 - [gramps-project/gramps](https://github.com/gramps-project/gramps) — de bekendste open-source genealogietoepassing, met [gramps-web](https://github.com/gramps-project/gramps-web) als webversie en [gramps-web-api](https://github.com/gramps-project/gramps-web-api) als REST-API.
 - [fisharebest/webtrees](https://github.com/fisharebest/webtrees) — online stamboom met GEDCOM als basis.
 - [geneweb/geneweb](https://github.com/geneweb/geneweb) — de klassieke webstamboom met eigen gegevensformaat.
+- [PeWu/topola](https://github.com/PeWu/topola) en [PeWu/topola-viewer](https://github.com/PeWu/topola-viewer) — interactieve GEDCOM-visualisaties.
+- [ErikGartner/dTree](https://github.com/ErikGartner/dTree) — JavaScript-bibliotheek voor familiestambomen, met meerdere ouders per persoon.
+- [banisterious/obsidian-charted-roots](https://github.com/banisterious/obsidian-charted-roots) — genealogietools binnen Obsidian, met GEDCOM-import en -export.
 
 ## Licentie
 
