@@ -354,6 +354,14 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
   OpenRouter, dat de vraag doorstuurt naar het gekozen model. Levende personen gaan er nooit in. Zet de
   sleutel uit (veld leegmaken) als je dat niet wilt.
 
+## Gerelateerde projecten
+
+Bekeken als inspiratie voor de functielijst en de gegevensuitwisseling; er is geen code uit die projecten overgenomen.
+
+- [gramps-project/gramps](https://github.com/gramps-project/gramps) — de bekendste open-source genealogietoepassing, met [gramps-web](https://github.com/gramps-project/gramps-web) als webversie en [gramps-web-api](https://github.com/gramps-project/gramps-web-api) als REST-API.
+- [fisharebest/webtrees](https://github.com/fisharebest/webtrees) — online stamboom met GEDCOM als basis.
+- [geneweb/geneweb](https://github.com/geneweb/geneweb) — de klassieke webstamboom met eigen gegevensformaat.
+
 ## Licentie
 
 © Werdens Media — alle rechten voorbehouden. Dit is geen open-sourceproject: de code staat online
