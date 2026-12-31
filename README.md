@@ -430,7 +430,7 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
 
 ## Herkomst van onderdelen
 
-Bekeken als inspiratie voor de functielijst, de visualisatie en de gegevensuitwisseling; er is geen code, tekst of asset uit die projecten overgenomen. Die projecten zijn GPL/AGPL; deze repository bevat er geen regel van.
+Ter vergelijking bekeken — niet overgenomen — zijn de functielijst, de visualisatie en de gegevensuitwisseling van andere genealogieprojecten: er is geen code, tekst of asset uit die projecten overgenomen. Die projecten zijn GPL/AGPL; deze repository bevat er geen regel van.
 
 **De kwartierstaat-waaier, de tijdlijn, de verwantschapsberekening, de GEDCOM-controle/export en de
 privé-regel voor levenden zijn eigen code.** Het idee is vergeleken met
@@ -443,7 +443,7 @@ GEDCOM-import/export en hun privé-regels voor levenden. De implementatie is van
 bestaande datastructuur van deze app. Er is niets uit die GPL/AGPL-projecten overgenomen — geen code,
 tekst of asset — en er zit geen regel GPL/AGPL-code in deze repository.
 
-Verder bekeken als inspiratie voor de functielijst en de gegevensuitwisseling (ook daarvan niets overgenomen):
+Verder ter vergelijking bekeken, ook zonder overname:
 
 - [PeWu/topola](https://github.com/PeWu/topola) en [PeWu/topola-viewer](https://github.com/PeWu/topola-viewer) — interactieve GEDCOM-visualisaties.
 - [ErikGartner/dTree](https://github.com/ErikGartner/dTree) — JavaScript-bibliotheek voor familiestambomen, met meerdere ouders per persoon.
