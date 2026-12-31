@@ -185,7 +185,36 @@ textarea{min-height:90px;resize:vertical}
 .kw-rijen li{display:flex;align-items:baseline;gap:9px;padding:3px 0;min-width:0}
 .kw-num{font-variant-numeric:tabular-nums;font-size:.72rem;color:var(--accent);font-weight:700;min-width:2.3em;text-align:right}
 .kw-rijen a{font-size:.88rem;font-weight:550}
-.kw-rijen .klein{white-space:nowrap}
+/* kwartierstaat-waaier en horizontale tijdlijn (eigen weergaven) */
+.waaier-vlak{background:linear-gradient(180deg,#fbfdff,#f4f7fb);border:1px solid var(--lijn);border-radius:14px;
+  padding:10px;overflow:hidden}
+.waaier-vlak svg{display:block;width:100%;height:auto}
+.waaier-vak{cursor:pointer;transition:filter .12s}
+.waaier-vak:hover{filter:brightness(.96) drop-shadow(0 2px 5px rgba(30,115,190,.28))}
+.waaier-vak.onbekend{cursor:default}
+.waaier-vak text{pointer-events:none}
+.waaier-badge{font-size:11px;font-weight:700;fill:#1e73be}
+.waaier-naam{font-size:12px;font-weight:600;fill:#0f172a}
+.waaier-leven{font-size:9.5px;fill:#5b6b82}
+.waaier-legenda{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;font-size:.78rem;color:var(--zacht)}
+.waaier-legenda span{display:inline-flex;align-items:center;gap:6px}
+.waaier-legenda i{width:13px;height:13px;border-radius:4px;display:inline-block}
+.tl-horizontaal{display:flex;overflow-x:auto;padding:6px 2px 18px;gap:0}
+.th-item{flex:0 0 210px;padding:0 9px;position:relative}
+.th-rail{height:24px;position:relative}
+.th-rail::before{content:"";position:absolute;top:11px;left:0;right:0;height:2px;background:#dbe9f9}
+.th-item:first-child .th-rail::before{left:50%}
+.th-item:last-child .th-rail::before{right:50%}
+.th-dot{position:relative;display:block;width:14px;height:14px;margin:5px auto 0;border-radius:50%;
+  background:#fff;border:3px solid var(--accent);box-shadow:0 1px 3px rgba(30,115,190,.3)}
+.th-item.huwelijk .th-dot{border-color:#e2718f}
+.th-item.overlijden .th-dot,.th-item.sterf .th-dot{border-color:#9aa8bc}
+.th-jaar{text-align:center;font-size:.78rem;font-weight:700;color:var(--diep);margin-top:2px;font-variant-numeric:tabular-nums}
+.th-kaart{margin-top:8px;border:1px solid var(--lijn);border-radius:11px;padding:10px 11px;background:#fff;
+  box-shadow:var(--schaduw-zacht);text-align:left}
+.th-titel{font-size:.86rem;font-weight:600}
+.th-datum{font-size:.72rem;color:var(--zacht)}
+.th-bron{font-size:.72rem;color:var(--zacht);font-style:italic;margin-top:3px}
 .vondst-lijst{display:grid;gap:10px}
 .vondst{border:1px solid var(--lijn);border-radius:12px;padding:12px 14px;background:#fff}
 .vondst-kop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -304,6 +333,8 @@ const TABS = [
   ['overzicht', 'Overzicht', 'M3 11.5 12 4l9 7.5M5.5 10v9h13v-9'],
   ['stamboom', 'Stamboom', 'M12 3v4M12 7 5 12v3M12 7l7 5v3M5 15v3M19 15v3M2.5 20h5M16.5 20h5M9.5 20h5'],
   ['personen', 'Personen', 'M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c0-3.3 2.5-6 5.5-6s5.5 2.7 5.5 6M16 4.5a3.5 3.5 0 0 1 0 7M17 14.2c2.6.5 4.5 2.9 4.5 5.8'],
+  ['kwartierstaat', 'Kwartierstaat', 'M3 19a9 9 0 0 1 18 0M12 19V12M12 19l6-6M12 19l-6-6'],
+  ['tijdlijn', 'Tijdlijn', 'M3 3v18M3 6h13M3 12h17M3 18h9'],
   ['bronnen', 'Bronnen', 'M4 4.5h9.5L19 10v9.5H4zM13 4.5V10h5.5M7.5 14h8M7.5 17h5'],
   ['ai', 'AI', 'M12 3l1.9 4.9L19 9.8l-5.1 1.9L12 17l-1.9-5.3L5 9.8l5.1-1.9L12 3ZM18 15l.9 2.3L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.7L18 15Z'],
   ['beheer', 'Beheer', 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4ZM19.4 14.6l1.5 1.2-1.8 3.1-1.8-.7a7 7 0 0 1-1.6.9l-.3 1.9h-3.6l-.3-1.9a7 7 0 0 1-1.6-.9l-1.8.7-1.8-3.1 1.5-1.2a7 7 0 0 1 0-1.9L5.3 10l1.8-3.1 1.8.7a7 7 0 0 1 1.6-.9l.3-1.9h3.6l.3 1.9a7 7 0 0 1 1.6.9l1.8-.7 1.8 3.1-1.5 1.2a7 7 0 0 1 0 1.9Z'],
@@ -314,6 +345,8 @@ const staat = {
   overzicht: null,
   personen: { q: '', geslacht: '', levend: '', sorteer: 'naam', totaal: 0, lijst: [] },
   boom: { id: null, richting: 'voorouders', generaties: 4, weergave: 'boom' },
+  waaier: { id: null, generaties: 4 },
+  tijd: { id: null },
   personenLijst: [],
 };
 
@@ -412,6 +445,8 @@ async function route() {
   try {
     if (deel === 'persoon' && arg) return await toonPersoon(Number(arg));
     if (deel === 'stamboom') return await toonStamboom(arg ? Number(arg) : null);
+    if (deel === 'kwartierstaat') return await toonKwartierstaat(arg ? Number(arg) : null);
+    if (deel === 'tijdlijn') return await toonTijdlijn(arg ? Number(arg) : null);
     if (deel === 'personen') return await toonPersonen();
     if (deel === 'bronnen') return await toonBronnen();
     if (deel === 'ai') return await toonAi();
@@ -1361,6 +1396,230 @@ function maakZoom(svg, breedte, hoogte, anker) {
   };
   if (knopPas) knopPas.onclick = () => { vb = { ...basis }; pas(); };
 }
+
+/* ============================================ eigen weergaven */
+
+/* ===== EIGEN WEERGAVEN (kwartierstaat-waaier en tijdlijn) =====
+ * Twee zelfgeschreven weergaven op de bestaande API. De waaier rekent zijn
+ * meetkunde zelf uit (geen grafiekbibliotheek, geen CDN) en de tijdlijn is een
+ * eigen horizontale reeks per persoon. Idee vergeleken met Gramps, webtrees en
+ * geneweb; er is niets uit die projecten overgenomen.
+ */
+
+/** Voorletterreeks uit een volledige naam ("Jan van der Werff" → "JW"). */
+function initialenVanNaam(naamIn) {
+  const delen = String(naamIn || '').trim().split(/\s+/).filter(Boolean);
+  if (!delen.length) return '?';
+  if (delen.length === 1) return delen[0][0].toUpperCase();
+  return (delen[0][0] + delen[delen.length - 1][0]).toUpperCase();
+}
+
+/** Punt op een cirkel: graden vanaf de positieve x-as, y naar boven (SVG keert om). */
+function waaierPunt(cx, cy, r, graden) {
+  const rad = (graden * Math.PI) / 180;
+  return { x: cx + r * Math.cos(rad), y: cy - r * Math.sin(rad) };
+}
+
+/** Wedge-pad (annulus-segment) tussen r1 en r2, van `start` naar `eind` graden. */
+function waaierVak(cx, cy, r1, r2, start, eind) {
+  const p1 = waaierPunt(cx, cy, r2, start);
+  const p2 = waaierPunt(cx, cy, r2, eind);
+  const p3 = waaierPunt(cx, cy, r1, eind);
+  const p4 = waaierPunt(cx, cy, r1, start);
+  const groot = (start - eind) > 180 ? 1 : 0;
+  return `M${p1.x.toFixed(2)} ${p1.y.toFixed(2)} A${r2} ${r2} 0 ${groot} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)} ` +
+    `L${p3.x.toFixed(2)} ${p3.y.toFixed(2)} A${r1} ${r1} 0 ${groot} 0 ${p4.x.toFixed(2)} ${p4.y.toFixed(2)} Z`;
+}
+
+/** Teken de kwartierstaat-waaier uit de API-gegevens. */
+function tekenWaaier(d) {
+  if (!d) return '';
+  const RING = 88, BASIS = 42;
+  const buit = BASIS + d.generaties * RING;
+  const cx = buit + 14;
+  const cy = buit + 18;
+  const breedte = cx * 2;
+  const hoogte = buit + 34;
+  const vakken = [];
+  d.ringen.forEach((ring) => {
+    const r1 = BASIS + ring.generatie * RING;
+    const r2 = r1 + RING - 3;
+    ring.vakken.forEach((v) => {
+      const p = v.persoon;
+      const vrouw = p && p.geslacht === 'v';
+      const man = p && p.geslacht === 'm';
+      const vul = p ? (vrouw ? '#fbe4ee' : man ? '#dcebfb' : '#eef2f7') : '#f6f9fc';
+      const lijn = p ? (vrouw ? '#ecc7dd' : man ? '#bcd6ef' : '#dbe3ec') : '#e6edf5';
+      const mid = (v.start + v.eind) / 2;
+      const midR = (r1 + r2) / 2;
+      const span = v.start - v.eind;
+      let rot = -mid;
+      if (mid > 90) rot += 180;
+      const badgeR = span >= 34 ? r1 + 17 : midR;
+      const bp = waaierPunt(cx, cy, badgeR, mid);
+      let tekst = `<text class="waaier-badge" x="${bp.x.toFixed(1)}" y="${bp.y.toFixed(1)}" text-anchor="middle" ` +
+        `transform="rotate(${rot.toFixed(1)} ${bp.x.toFixed(1)} ${bp.y.toFixed(1)})">${esc(p ? initialenVanNaam(p.volledig) : '·')}</text>`;
+      if (p && span >= 34) {
+        const naamKort = p.volledig.length > 22 ? p.volledig.slice(0, 21) + '…' : p.volledig;
+        const np = waaierPunt(cx, cy, r1 + 44, mid);
+        tekst += `<text class="waaier-naam" x="${np.x.toFixed(1)}" y="${np.y.toFixed(1)}" text-anchor="middle" ` +
+          `transform="rotate(${rot.toFixed(1)} ${np.x.toFixed(1)} ${np.y.toFixed(1)})">${esc(naamKort)}</text>`;
+        if (p.leven && span >= 60) {
+          const lp = waaierPunt(cx, cy, r1 + 62, mid);
+          tekst += `<text class="waaier-leven" x="${lp.x.toFixed(1)}" y="${lp.y.toFixed(1)}" text-anchor="middle" ` +
+            `transform="rotate(${rot.toFixed(1)} ${lp.x.toFixed(1)} ${lp.y.toFixed(1)})">${esc(p.leven)}</text>`;
+        }
+      }
+      const attrs = p
+        ? `class="waaier-vak" data-persoon="${p.id}" tabindex="0" role="button" aria-label="${esc(p.volledig)}"`
+        : `class="waaier-vak onbekend"`;
+      vakken.push(`<g ${attrs}>` +
+        `<path d="${waaierVak(cx, cy, r1, r2, v.start, v.eind)}" fill="${vul}" stroke="${lijn}" stroke-width="1.2"/>` +
+        `${tekst}</g>`);
+    });
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${breedte} ${hoogte}">${vakken.join('')}</svg>`;
+}
+
+async function laadPersoonOpties(gekozen) {
+  if (!staat.personenLijst.length) {
+    const d = await api('/api/personen?limit=200&sorteer=naam');
+    staat.personenLijst = d.personen;
+  }
+  return staat.personenLijst.map((p) =>
+    `<option value="${p.id}" ${p.id === gekozen ? 'selected' : ''}>${esc(p.naam)}${leven(p) ? ' (' + esc(leven(p)) + ')' : ''}</option>`).join('');
+}
+
+async function toonKwartierstaat(id) {
+  if (id) staat.waaier.id = id;
+  if (!staat.waaier.id) {
+    if (!staat.overzicht) staat.overzicht = await api('/api/overzicht');
+    const o = staat.overzicht;
+    staat.waaier.id = o.midden || (o.wortels[0] && o.wortels[0].id) || (o.recent[0] && o.recent[0].id) || null;
+  }
+  if (!staat.waaier.id) {
+    app.innerHTML = `<div class="kaart"><h2>Nog niemand om te tonen</h2>
+      <p class="klein">Voeg eerst personen toe via Beheer.</p><a class="knop" href="#beheer">Naar beheer</a></div>`;
+    return;
+  }
+  const opties = await laadPersoonOpties(staat.waaier.id);
+  app.innerHTML = `
+  <div class="kop-rij">
+    <div><h1>Kwartierstaat</h1><p>De voorouders als waaier. Kies 3, 4 of 5 generaties en klik op een vak.</p></div>
+  </div>
+  <div class="boom-toolbar">
+    <div class="veld"><label for="waaier-persoon">Proband</label><select id="waaier-persoon">${opties}</select></div>
+    <div class="veld"><label>Generaties</label>
+      <div class="schakel" id="waaier-generaties">
+        ${[3, 4, 5].map((n) => `<button data-gen="${n}" class="${staat.waaier.generaties === n ? 'actief' : ''}">${n}</button>`).join('')}
+      </div></div>
+  </div>
+  <div class="kaart" style="padding:16px">
+    <div id="waaier-tekst" class="klein" style="margin:0 2px 12px"></div>
+    <div class="waaier-vlak" id="waaier-vlak"></div>
+    <div class="waaier-legenda">
+      <span><i style="background:#dcebfb;border:1px solid #bcd6ef"></i>man</span>
+      <span><i style="background:#fbe4ee;border:1px solid #ecc7dd"></i>vrouw</span>
+      <span><i style="background:#eef2f7;border:1px solid #dbe3ec"></i>geslacht onbekend</span>
+      <span><i style="background:#f6f9fc;border:1px solid #e6edf5"></i>nog onbekend</span>
+    </div>
+  </div>`;
+  document.getElementById('waaier-persoon').addEventListener('change', (e) => {
+    staat.waaier.id = Number(e.target.value);
+    tekenWaaierVlak();
+  });
+  document.getElementById('waaier-generaties').addEventListener('click', (e) => {
+    const knop = e.target.closest('[data-gen]');
+    if (!knop) return;
+    staat.waaier.generaties = Number(knop.dataset.gen);
+    for (const b of document.querySelectorAll('#waaier-generaties button')) b.classList.toggle('actief', b === knop);
+    tekenWaaierVlak();
+  });
+  await tekenWaaierVlak();
+}
+
+async function tekenWaaierVlak() {
+  const vlak = document.getElementById('waaier-vlak');
+  if (!vlak) return;
+  vlak.innerHTML = '<p class="laad" style="padding:20px">Waaier tekenen…</p>';
+  const d = await api(`/api/kwartierstaat?persoon=${staat.waaier.id}&generaties=${staat.waaier.generaties}`);
+  const tekst = document.getElementById('waaier-tekst');
+  if (tekst) tekst.innerHTML = `Kwartierstaat van <strong>${esc(d.wortel.volledig)}</strong> · ${d.generaties} generaties · ` +
+    `${d.bekend} van ${d.totaal} voorouders bekend · Kekulé-nummering: vader is het dubbele, moeder het dubbele plus één.`;
+  vlak.innerHTML = tekenWaaier(d);
+  const svg = vlak.querySelector('svg');
+  if (svg) {
+    svg.addEventListener('click', (e) => {
+      const k = e.target.closest('[data-persoon]');
+      if (k) location.hash = '#persoon/' + k.dataset.persoon;
+    });
+    svg.addEventListener('keydown', (e) => {
+      const k = e.target.closest('[data-persoon]');
+      if (k && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); location.hash = '#persoon/' + k.dataset.persoon; }
+    });
+  }
+}
+
+/** Horizontale tijdlijn: per punt een jaartal, stip en kaart met bron. */
+function tekenTijdlijnHorizontaal(d) {
+  if (!d || !d.punten.length) return '';
+  return `<div class="tl-horizontaal">${d.punten.map((t) => `
+    <div class="th-item ${esc(t.soort)}">
+      <div class="th-rail"><span class="th-dot"></span></div>
+      <div class="th-jaar">${esc(t.datum ? t.datum.slice(0, 4) : '?')}</div>
+      <div class="th-kaart">
+        <div class="th-titel">${esc(t.titel)}</div>
+        <div class="th-datum">${esc((t.datum ? datum(t.datum, true) : 'Datum onbekend') + (t.plaats ? ' · ' + t.plaats : ''))}</div>
+        ${t.omschrijving ? `<div class="th-datum">${esc(t.omschrijving)}</div>` : ''}
+        ${t.bron ? `<div class="th-bron">Bron: ${esc(t.bron)}</div>` : ''}
+      </div>
+    </div>`).join('')}</div>`;
+}
+
+async function toonTijdlijn(id) {
+  if (id) staat.tijd.id = id;
+  if (!staat.tijd.id) {
+    if (!staat.overzicht) staat.overzicht = await api('/api/overzicht');
+    const o = staat.overzicht;
+    staat.tijd.id = o.midden || (o.wortels[0] && o.wortels[0].id) || (o.recent[0] && o.recent[0].id) || null;
+  }
+  if (!staat.tijd.id) {
+    app.innerHTML = `<div class="kaart"><h2>Nog niemand om te tonen</h2>
+      <p class="klein">Voeg eerst personen toe via Beheer.</p><a class="knop" href="#beheer">Naar beheer</a></div>`;
+    return;
+  }
+  const opties = await laadPersoonOpties(staat.tijd.id);
+  app.innerHTML = `
+  <div class="kop-rij">
+    <div><h1>Tijdlijn</h1><p>Alle gebeurtenissen van één persoon op een rij, met jaartal en bronvermelding.</p></div>
+  </div>
+  <div class="boom-toolbar">
+    <div class="veld"><label for="tijd-persoon">Persoon</label><select id="tijd-persoon">${opties}</select></div>
+  </div>
+  <div class="kaart" style="padding:16px">
+    <div id="tijd-tekst" class="klein" style="margin:0 2px 10px"></div>
+    <div id="tijd-vlak"></div>
+  </div>`;
+  document.getElementById('tijd-persoon').addEventListener('change', (e) => {
+    staat.tijd.id = Number(e.target.value);
+    tekenTijdVlak();
+  });
+  await tekenTijdVlak();
+}
+
+async function tekenTijdVlak() {
+  const vlak = document.getElementById('tijd-vlak');
+  if (!vlak) return;
+  vlak.innerHTML = '<p class="laad" style="padding:20px">Tijdlijn laden…</p>';
+  const d = await api('/api/tijdlijn/' + staat.tijd.id);
+  const tekst = document.getElementById('tijd-tekst');
+  if (tekst) tekst.innerHTML = `Levensloop van <strong>${esc(d.persoon.volledig)}</strong> · ` +
+    `${d.aantal} ${d.aantal === 1 ? 'moment' : 'momenten'}${d.van ? ` · ${esc(d.van)}${d.tot && d.tot !== d.van ? '–' + esc(d.tot) : ''}` : ''}`;
+  vlak.innerHTML = d.punten.length ? tekenTijdlijnHorizontaal(d)
+    : '<p class="klein">Voor deze persoon zijn nog geen gebeurtenissen vastgelegd.</p>';
+}
+
+/* ===== EINDE EIGEN WEERGAVEN ===== */
 
 /* ================================================================ bronnen */
 

@@ -28,6 +28,9 @@ een interactieve stamboom — met GEDCOM-import en -export, zodat je nergens vas
 - **Drukwerk** — een kwartierstaat-poster (A3 of A4, liggend of staand) en een familieboek (A4, met
   omslag, inhoudsopgave, per generatie de verhalen, de levensloop en de bronnen) als PDF, op de
   server gemaakt zonder browser of externe bibliotheek.
+- **Kwartierstaat (waaier)** — de voorouders van een gekozen persoon als halve-cirkelwaaier in SVG,
+  met 3, 4 of 5 generaties, Kekulé-nummering en klikbare vakken. Eigen code, geen grafiekbibliotheek.
+- **Tijdlijn** — de gebeurtenissen van één persoon horizontaal op een rij, met jaartal en bron per punt.
 - **Onderzoek in archieven** — de app zoekt zelf in de indexen van Open Archieven (dertig Nederlandse
   archieven) naar akten bij een persoon, en legt de vondsten als voorstel klaar: met rol, datum, plaats,
   archief, een zekerheidsscore en een link naar de akte. Niets wordt automatisch overgenomen.
@@ -110,6 +113,26 @@ In **Beheer → Drukwerk** kies je een vertrekpunt en het aantal generaties:
 De PDF's worden door `lib/pdf.js` geschreven (lettertypen, kaders, lijnen, JPEG/PNG-foto's) — geen
 hoofdloze browser, geen LaTeX, geen npm-pakket nodig. Wat de PDF niet kan (WebP, SVG) wordt overgeslagen
 en de camee met initialen komt daarvoor in de plaats.
+
+## Kwartierstaat
+
+De tab **Kwartierstaat** tekent de voorouders van één persoon als een halve-cirkelwaaier (fan chart)
+in SVG. Je kiest de proband en het aantal generaties (**3, 4 of 5**); elke generatie is een ring, elk
+vak draagt zijn **Kekulé-nummer** (vader is het dubbele, moeder het dubbele plus één) en de
+initiaal/naam van de persoon. Klik op een vak om naar het profiel te gaan. Vaders en moeders krijgen
+elk hun eigen sleuf, ook als er maar één ouder bekend is.
+
+De waaier is volledig zelfgeschreven: de meetkunde (annulus-segmenten, hoeken over 180°) staat in
+`kwartierstaat()` in `server.js` en wordt in `public/index.html` met de hand naar SVG-paden omgezet —
+**geen grafiekbibliotheek, geen CDN**. Lege sleuven blijven zichtbaar als lege vakken, zodat je meteen
+ziet waar je onderzoek nog iets kan opleveren.
+
+## Tijdlijn
+
+De tab **Tijdlijn** zet de levensloop van één persoon horizontaal op een rij: geboorte, huwelijk(en),
+de geboorten van de kinderen, alle gebeurtenissen uit het GEDCOM en het overlijden — chronologisch op
+datum, met **jaartal en bronvermelding per punt**. Punten zonder datum staan achteraan. De gegevens
+komen uit `GET /api/tijdlijn/:id`, opgebouwd door `tijdlijn()` in `server.js`.
 
 ## Onderzoek in archieven
 
@@ -304,6 +327,8 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
 | `GET /api/personen?q=&geslacht=&levend=&sorteer=` | zoeken en filteren |
 | `GET /api/personen/:id` | persoon met ouders, partners, kinderen, gebeurtenissen, foto's, bronnen |
 | `GET /api/stamboom?persoon=&richting=voorouders\|nakomelingen&generaties=` | graaf voor de SVG |
+| `GET /api/kwartierstaat?persoon=&generaties=3\|4\|5` | kwartierstaat-waaier: ringen, hoeken en Kekulé-nummers |
+| `GET /api/tijdlijn/:id` | chronologische tijdlijn van één persoon, met bron per punt |
 | `POST/PATCH/DELETE /api/personen`, `/api/relaties`, `/api/gebeurtenissen`, `/api/bronnen`, `/api/fotos` | beheer (sessie vereist) |
 | `GET/POST /api/gedcom` | exporteren en importeren (GEDCOM 5.5.1, import alleen beheerder) |
 | `GET /api/fotos`, `GET /api/fotos/:id` | foto's met hun tags |
@@ -354,13 +379,21 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
   OpenRouter, dat de vraag doorstuurt naar het gekozen model. Levende personen gaan er nooit in. Zet de
   sleutel uit (veld leegmaken) als je dat niet wilt.
 
-## Gerelateerde projecten
+## Herkomst van onderdelen
 
-Bekeken als inspiratie voor de functielijst, de visualisatie en de gegevensuitwisseling; er is geen code uit die projecten overgenomen.
+Bekeken als inspiratie voor de functielijst, de visualisatie en de gegevensuitwisseling; er is geen code, tekst of asset uit die projecten overgenomen. Die projecten zijn GPL/AGPL; deze repository bevat er geen regel van.
 
-- [gramps-project/gramps](https://github.com/gramps-project/gramps) — de bekendste open-source genealogietoepassing, met [gramps-web](https://github.com/gramps-project/gramps-web) als webversie en [gramps-web-api](https://github.com/gramps-project/gramps-web-api) als REST-API.
-- [fisharebest/webtrees](https://github.com/fisharebest/webtrees) — online stamboom met GEDCOM als basis.
-- [geneweb/geneweb](https://github.com/geneweb/geneweb) — de klassieke webstamboom met eigen gegevensformaat.
+**De kwartierstaat-waaier en de tijdlijn zijn eigen code.** Het idee is vergeleken met
+[gramps-project/gramps](https://github.com/gramps-project/gramps) (met
+[gramps-web](https://github.com/gramps-project/gramps-web) en
+[gramps-web-api](https://github.com/gramps-project/gramps-web-api)),
+[fisharebest/webtrees](https://github.com/fisharebest/webtrees) en
+[geneweb/geneweb](https://github.com/geneweb/geneweb); de implementatie is van eigen hand, op de
+bestaande datastructuur van deze app. Er is niets uit die GPL/AGPL-projecten overgenomen — geen code,
+tekst of asset — en er zit geen regel GPL/AGPL-code in deze repository.
+
+Verder bekeken als inspiratie voor de functielijst en de gegevensuitwisseling (ook daarvan niets overgenomen):
+
 - [PeWu/topola](https://github.com/PeWu/topola) en [PeWu/topola-viewer](https://github.com/PeWu/topola-viewer) — interactieve GEDCOM-visualisaties.
 - [ErikGartner/dTree](https://github.com/ErikGartner/dTree) — JavaScript-bibliotheek voor familiestambomen, met meerdere ouders per persoon.
 - [banisterious/obsidian-charted-roots](https://github.com/banisterious/obsidian-charted-roots) — genealogietools binnen Obsidian, met GEDCOM-import en -export.

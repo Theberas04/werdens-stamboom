@@ -649,6 +649,126 @@ function nakomelingen(rootId, generaties) {
   return wortel;
 }
 
+/* ===== EIGEN WEERGAVEN (kwartierstaat-waaier en tijdlijn) =====
+ * Twee zelfgeschreven weergaven op de bestaande datastructuur. De waaier is
+ * met de hand doorgerekend (geen grafiekbibliotheek) en de tijdlijn is een
+ * eigen chronologische lijst per persoon. Idee vergeleken met Gramps,
+ * webtrees en geneweb; er is niets uit die projecten overgenomen.
+ */
+
+/** Nederlandse titel per gebeurtenissoort (voor de tijdlijn). */
+const SOORT_TITEL = {
+  geboorte: 'Geboren', doop: 'Gedoopt', huwelijk: 'Gehuwd', partnerschap: 'Partnerschap',
+  overlijden: 'Overleden', sterf: 'Overleden', begraven: 'Begraven', crematie: 'Gecremeerd',
+  verhuizing: 'Verhuisd', beroep: 'Beroep', militair: 'Militaire dienst', anders: 'Gebeurtenis',
+};
+
+/**
+ * Kwartierstaat als waaier (fan chart). Per generatie de vakken met Kekulé-nummer,
+ * de hoek waaronder ze getekend worden (start/eind in graden over een halve cirkel)
+ * en de persoon — of `null` als die sleuf onbekend is. De client tekent hiermee de
+ * SVG; de meetkunde staat hier, zodat de tests hem zonder browser kunnen natrekken.
+ */
+function kwartierstaat(rootId, generaties = 4) {
+  const grens = Math.min(5, Math.max(3, heel(generaties) || 4));
+  const wortel = persoon(rootId);
+  if (!wortel) return null;
+  const ringen = [];
+  let huidig = [{ id: heel(rootId), sleuf: 0, p: wortel }];
+  for (let g = 0; g < grens; g++) {
+    const perVak = 180 / (2 ** g);
+    const vakken = [];
+    for (let i = 0; i < 2 ** g; i++) {
+      const knoop = huidig.find((k) => k.sleuf === i);
+      const p = knoop ? (knoop.p || persoon(knoop.id)) : null;
+      const start = 180 - i * perVak;
+      vakken.push({ nummer: 2 ** g + i, generatie: g, sleuf: i, start, eind: start - perVak, persoon: p ? KORT(p) : null });
+    }
+    ringen.push({ generatie: g, vakken });
+    const volgende = [];
+    for (const knoop of huidig) {
+      if (!knoop.id) continue;
+      const os = oudersVan(knoop.id);
+      // Vader en moeder elk in hun eigen sleuf; één ouder kiest de sleuf die
+      // bij het geslacht (of de rol) past, zodat een alleenstaande moeder niet
+      // in het vadervak belandt.
+      let vader = os.find((o) => o.rol === 'vader' || o.persoon.geslacht === 'm') || null;
+      let moeder = os.find((o) => o.rol === 'moeder' || o.persoon.geslacht === 'v') || null;
+      if (!vader && !moeder) vader = os[0] || null;
+      else if (vader && !moeder) moeder = os.find((o) => o !== vader) || null;
+      else if (moeder && !vader) vader = os.find((o) => o !== moeder) || null;
+      if (vader) volgende.push({ id: vader.persoon.id, sleuf: knoop.sleuf * 2, p: vader.persoon });
+      if (moeder) volgende.push({ id: moeder.persoon.id, sleuf: knoop.sleuf * 2 + 1, p: moeder.persoon });
+    }
+    if (!volgende.length) break;
+    huidig = volgende;
+  }
+  // Ontbrekende ringen aan de buitenkant leeg aanvullen: de keuze 3/4/5 moet
+  // de waaier echt groter maken, ook als de gegevens eerder stoppen.
+  while (ringen.length < grens) {
+    const g = ringen.length;
+    const perVak = 180 / (2 ** g);
+    const vakken = [];
+    for (let i = 0; i < 2 ** g; i++) {
+      const start = 180 - i * perVak;
+      vakken.push({ nummer: 2 ** g + i, generatie: g, sleuf: i, start, eind: start - perVak, persoon: null });
+    }
+    ringen.push({ generatie: g, vakken });
+  }
+  const alle = ringen.flatMap((r) => r.vakken);
+  return {
+    wortel: KORT(wortel),
+    generaties: grens,
+    ringen,
+    totaal: 2 ** grens - 1,
+    bekend: alle.filter((v) => v.persoon).length,
+  };
+}
+
+/**
+ * Tijdlijn van één persoon: geboorte, huwelijk(en), geboorten van de kinderen,
+ * de gebeurtenissen uit het GEDCOM en het overlijden — chronologisch op datum,
+ * met per punt de bronvermelding. Punten zonder datum komen achteraan.
+ */
+function tijdlijn(id) {
+  const p = persoon(id);
+  if (!p) return null;
+  const punten = [];
+  const voeg = (soort, titel, datum, plaats, bron, omschrijving) => punten.push({
+    soort,
+    titel,
+    datum: datumIso(datum || ''),
+    datum_ruw: String(datum || '').trim(),
+    plaats: String(plaats || '').trim(),
+    bron: String(bron || '').trim(),
+    omschrijving: String(omschrijving || '').trim(),
+  });
+  if (p.geboortedatum || p.geboorteplaats) voeg('geboorte', 'Geboren', p.geboortedatum, p.geboorteplaats, '');
+  for (const r of partnersVan(id)) {
+    voeg('huwelijk', `Huwelijk met ${naam(r.persoon)}`, r.datum, r.plaats, '', r.status || '');
+  }
+  for (const k of kinderenVan(id)) {
+    voeg('kind', `Geboorte van ${naam(k.persoon)}`, k.persoon.geboortedatum, k.persoon.geboorteplaats, '');
+  }
+  for (const g of gebeurtenissenVan(id)) {
+    voeg(g.soort || 'anders', SOORT_TITEL[g.soort] || (g.omschrijving || 'Gebeurtenis'),
+      g.datum, g.plaats, g.bron_titel || '', g.omschrijving || '');
+  }
+  if (p.sterfdatum || p.sterfplaats) voeg('overlijden', 'Overleden', p.sterfdatum, p.sterfplaats, '');
+  const metDatum = punten.filter((x) => x.datum).sort((a, b) => a.datum.localeCompare(b.datum));
+  const zonderDatum = punten.filter((x) => !x.datum);
+  const geordend = [...metDatum, ...zonderDatum].map((x, i) => ({ ...x, volgnummer: i + 1 }));
+  return {
+    persoon: KORT(p),
+    punten: geordend,
+    aantal: geordend.length,
+    van: metDatum.length ? metDatum[0].datum.slice(0, 4) : '',
+    tot: metDatum.length ? metDatum[metDatum.length - 1].datum.slice(0, 4) : '',
+  };
+}
+
+/* ===== EINDE EIGEN WEERGAVEN ===== */
+
 /* ---------------------------------------------------------------- sessies */
 
 function hashWachtwoord(wachtwoord, zout = crypto.randomBytes(16).toString('hex')) {
@@ -1357,6 +1477,17 @@ async function api(req, res, pad, methode, url, s, ip = '') {
       lagen: richting === 'voorouders' ? trimLagen(voorouders(id, generaties)) : null,
       boom: richting === 'nakomelingen' ? nakomelingen(id, generaties) : null,
     });
+  }
+  if (pad === '/api/kwartierstaat' && methode === 'GET') {
+    const id = heel(url.searchParams.get('persoon')) || middenPersoon();
+    if (!id || !persoon(id)) return fout(res, 404, 'Persoon niet gevonden');
+    const generaties = Math.min(5, Math.max(3, heel(url.searchParams.get('generaties')) || 4));
+    return json(res, 200, kwartierstaat(id, generaties));
+  }
+  const mTijdlijn = pad.match(/^\/api\/tijdlijn\/(\d+)$/);
+  if (mTijdlijn && methode === 'GET') {
+    const d = tijdlijn(Number(mTijdlijn[1]));
+    return d ? json(res, 200, d) : fout(res, 404, 'Persoon niet gevonden');
   }
   if (pad === '/api/gedcom' && methode === 'GET') {
     const tekst = gedcomVanAlles();
@@ -2217,7 +2348,8 @@ if (require.main === module) {
 module.exports = {
   server, db,
   app: {
-    overzicht, persoonVolledig, zoekPersonen, voorouders, nakomelingen, gedcomVanAlles, importeerGedcom,
+    overzicht, persoonVolledig, zoekPersonen, voorouders, nakomelingen, kwartierstaat, tijdlijn,
+    gedcomVanAlles, importeerGedcom,
     hashWachtwoord, checkWachtwoord, DB_PATH, MEDIA,
     autoMoment, autoTick, autoInstellingen, startScan, scanKandidaten, scanner,
     bewaarVondst, vondstenLijst, vondst,
