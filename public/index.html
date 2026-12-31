@@ -335,6 +335,7 @@ const TABS = [
   ['personen', 'Personen', 'M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c0-3.3 2.5-6 5.5-6s5.5 2.7 5.5 6M16 4.5a3.5 3.5 0 0 1 0 7M17 14.2c2.6.5 4.5 2.9 4.5 5.8'],
   ['kwartierstaat', 'Kwartierstaat', 'M3 19a9 9 0 0 1 18 0M12 19V12M12 19l6-6M12 19l-6-6'],
   ['tijdlijn', 'Tijdlijn', 'M3 3v18M3 6h13M3 12h17M3 18h9'],
+  ['verwantschap', 'Verwantschap', 'M12 20v-5M9 11.5a4 4 0 1 0 4 0M6 9a6 6 0 0 1 12 0M3 6.5a9 9 0 0 1 18 0'],
   ['bronnen', 'Bronnen', 'M4 4.5h9.5L19 10v9.5H4zM13 4.5V10h5.5M7.5 14h8M7.5 17h5'],
   ['ai', 'AI', 'M12 3l1.9 4.9L19 9.8l-5.1 1.9L12 17l-1.9-5.3L5 9.8l5.1-1.9L12 3ZM18 15l.9 2.3L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.7L18 15Z'],
   ['beheer', 'Beheer', 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4ZM19.4 14.6l1.5 1.2-1.8 3.1-1.8-.7a7 7 0 0 1-1.6.9l-.3 1.9h-3.6l-.3-1.9a7 7 0 0 1-1.6-.9l-1.8.7-1.8-3.1 1.5-1.2a7 7 0 0 1 0-1.9L5.3 10l1.8-3.1 1.8.7a7 7 0 0 1 1.6-.9l.3-1.9h3.6l.3 1.9a7 7 0 0 1 1.6.9l1.8-.7 1.8 3.1-1.5 1.2a7 7 0 0 1 0 1.9Z'],
@@ -447,6 +448,7 @@ async function route() {
     if (deel === 'stamboom') return await toonStamboom(arg ? Number(arg) : null);
     if (deel === 'kwartierstaat') return await toonKwartierstaat(arg ? Number(arg) : null);
     if (deel === 'tijdlijn') return await toonTijdlijn(arg ? Number(arg) : null);
+    if (deel === 'verwantschap') return await toonVerwantschap(arg ? Number(arg) : null);
     if (deel === 'personen') return await toonPersonen();
     if (deel === 'bronnen') return await toonBronnen();
     if (deel === 'ai') return await toonAi();
@@ -1619,6 +1621,61 @@ async function tekenTijdVlak() {
     : '<p class="klein">Voor deze persoon zijn nog geen gebeurtenissen vastgelegd.</p>';
 }
 
+async function toonVerwantschap(id) {
+  if (!staat.personenLijst.length) {
+    const d = await api('/api/personen?limit=200&sorteer=naam');
+    staat.personenLijst = d.personen;
+  }
+  if (!staat.verwantschap) staat.verwantschap = { van: null, naar: null };
+  if (id) staat.verwantschap.van = id;
+  if (!staat.verwantschap.van && staat.personenLijst.length) staat.verwantschap.van = staat.personenLijst[0].id;
+  if (!staat.verwantschap.naar) {
+    const tweede = staat.personenLijst.find((p) => p.id !== staat.verwantschap.van);
+    if (tweede) staat.verwantschap.naar = tweede.id;
+  }
+  const opties = (gekozen) => staat.personenLijst.map((p) =>
+    `<option value="${p.id}" ${p.id === gekozen ? 'selected' : ''}>${esc(p.naam)}${leven(p) ? ' (' + esc(leven(p)) + ')' : ''}</option>`).join('');
+  app.innerHTML = `
+  <div class="kop-rij">
+    <div><h1>Verwantschap</h1><p>Hoe is de ene persoon aan de andere verwant? Kies twee personen; je ziet de kortste bloedverwantschap, de graad en het pad.</p></div>
+  </div>
+  <div class="boom-toolbar">
+    <div class="veld"><label for="verw-van">Persoon A</label><select id="verw-van">${opties(staat.verwantschap.van)}</select></div>
+    <div class="veld"><label for="verw-naar">Persoon B</label><select id="verw-naar">${opties(staat.verwantschap.naar)}</select></div>
+  </div>
+  <div class="kaart" style="padding:16px">
+    <div id="verw-uitslag"></div>
+  </div>`;
+  document.getElementById('verw-van').addEventListener('change', (e) => { staat.verwantschap.van = Number(e.target.value); toonVerwantschapUitslag(); });
+  document.getElementById('verw-naar').addEventListener('change', (e) => { staat.verwantschap.naar = Number(e.target.value); toonVerwantschapUitslag(); });
+  await toonVerwantschapUitslag();
+}
+
+async function toonVerwantschapUitslag() {
+  const vak = document.getElementById('verw-uitslag');
+  if (!vak) return;
+  const s = staat.verwantschap || {};
+  if (!s.van || !s.naar) { vak.innerHTML = '<p class="klein">Kies twee personen.</p>'; return; }
+  vak.innerHTML = '<p class="laad" style="padding:12px">Verwantschap berekenen…</p>';
+  try {
+    const d = await api(`/api/verwantschap?van=${s.van}&naar=${s.naar}`);
+    const pad = (d.pad || []).map((t, i) => i % 2 === 0
+      ? `<span class="mini-naam">${esc(t)}</span>`
+      : `<span class="rol-label">${esc(t)}</span>`).join('<span style="color:#9db2c9"> → </span>');
+    const feiten = d.bloedverwant
+      ? `<span class="chip zacht">graad ${esc(d.graad)}</span>
+         <span class="chip zacht">${esc(d.generaties_op)} omhoog, ${esc(d.generaties_neer)} omlaag</span>
+         ${d.voorouder ? `<span class="chip zacht">gedeelde voorouder: ${esc(d.voorouder.volledig)}</span>` : ''}`
+      : '<span class="chip zacht">geen bloedverwantschap</span>';
+    vak.innerHTML = `
+      <p style="font-size:1.06rem;margin:0 0 10px">${esc(d.zin)}</p>
+      <div class="chips" style="margin-bottom:12px">${feiten}</div>
+      <div class="mini" style="cursor:default">${pad}</div>`;
+  } catch (e) {
+    vak.innerHTML = `<p class="klein">${esc(e.message)}</p>`;
+  }
+}
+
 /* ===== EINDE EIGEN WEERGAVEN ===== */
 
 /* ================================================================ bronnen */
@@ -1891,6 +1948,16 @@ async function toonBeheer() {
       <p class="klein" style="margin-top:10px">Importeren vult aan: nieuwe personen komen erbij, bestaande personen worden aangevuld met wat er nog ontbreekt (nooit overschreven).</p>
     </section>
 
+    <section class="kaart">
+      <div class="kaart-kop"><h2>GEDCOM controleren</h2></div>
+      <p class="klein">Lees een .ged-bestand eerst door zonder iets te importeren. De app telt de personen, gezinnen en
+        gebeurtenissen, meldt wat er niet aan GEDCOM 5.5.1 voldoet en bouwt daarna een schone export die deze app
+        zelf samenstelt.</p>
+      <div class="veld"><label for="controle-bestand">GEDCOM-bestand controleren (.ged)</label><input type="file" id="controle-bestand" accept=".ged,text/plain"></div>
+      <div class="chips"><button class="knop" id="controleer-gedcom">GEDCOM controleren</button></div>
+      <div id="controle-uitslag"></div>
+    </section>
+
     ${ik.mag_beheren ? aiBeheerHtml() : ''}
 
     ${ik.mag_beheren ? gebruikersHtml() + logboekHtml() : ''}
@@ -1902,6 +1969,12 @@ async function toonBeheer() {
         <div class="veld"><label for="i-app">Naam van de app</label><input type="text" id="i-app" name="app_naam"></div>
         <div class="veld"><label for="i-familie">Familienaam op de startpagina</label><input type="text" id="i-familie" name="familie_naam" placeholder="Van Dalen"></div>
         <div class="veld"><label for="i-onder">Ondertitel</label><input type="text" id="i-onder" name="ondertitel"></div>
+        <div class="veld">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="checkbox" id="i-prive" style="width:auto"> Levende personen afschermen (privé-regel)
+          </label>
+          <span class="klein">Laat in de export en voor gasten en kijkers geboortedatum, woonplaats en notities van levende personen weg.</span>
+        </div>
         <div class="veld"><label for="i-wachtwoord">Nieuw wachtwoord (laat leeg om te behouden)</label>
           <input type="password" id="i-wachtwoord" name="nieuw_wachtwoord" minlength="8" autocomplete="new-password"></div>
         <button class="knop" type="submit">Instellingen opslaan</button>
@@ -2354,18 +2427,56 @@ function koppelBeheer() {
     document.getElementById('i-app').value = s.app_naam || '';
     document.getElementById('i-familie').value = s.familie_naam || '';
     document.getElementById('i-onder').value = s.ondertitel || '';
+    document.getElementById('i-prive').checked = s.prive_levenden !== false;
   }).catch(() => {});
 
   const instellingen = document.getElementById('form-instellingen');
   instellingen.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      await api('/api/instellingen', { method: 'PATCH', body: JSON.stringify(Object.fromEntries(new FormData(instellingen).entries())) });
+      const velden = Object.fromEntries(new FormData(instellingen).entries());
+      velden.prive_levenden = document.getElementById('i-prive').checked;
+      await api('/api/instellingen', { method: 'PATCH', body: JSON.stringify(velden) });
       meld('Instellingen opgeslagen');
       staat.overzicht = null;
       document.getElementById('i-wachtwoord').value = '';
     } catch (err) { meld(err.message, 'fout'); }
   });
+
+  const controleerKnop = document.getElementById('controleer-gedcom');
+  if (controleerKnop) {
+    controleerKnop.addEventListener('click', async () => {
+      const bestand = document.getElementById('controle-bestand').files[0];
+      const vak = document.getElementById('controle-uitslag');
+      if (!bestand) return meld('Kies een .ged-bestand', 'fout');
+      const tekst = await bestand.text();
+      vak.innerHTML = '<p class="laad" style="padding:12px">Controleren…</p>';
+      try {
+        const d = await api('/api/gedcom/controle', { method: 'POST', body: JSON.stringify({ gedcom: tekst }) });
+        const problemen = d.problemen.length
+          ? `<ul class="klein" style="margin:8px 0 0;padding-left:18px">${d.problemen.slice(0, 40).map((x) => `<li>${esc(x.melding)}</li>`).join('')}</ul>`
+          : '<p class="klein" style="color:#1f7a4d;margin:8px 0 0">Geen problemen gevonden; het bestand is schoon.</p>';
+        vak.innerHTML = `
+          <div class="chips" style="margin:10px 0">
+            <span class="chip zacht">${d.personen} personen</span>
+            <span class="chip zacht">${d.gezinnen} gezinnen</span>
+            <span class="chip zacht">${d.gebeurtenissen} gebeurtenissen</span>
+            <span class="chip zacht">${d.problemen.length} problemen</span>
+          </div>
+          ${problemen}
+          <p class="klein" style="margin-top:12px">De schone export die deze app zelf opbouwt, doorstaat de keuring: ${d.export_schoon ? 'ja' : 'nee'}.</p>
+          <div class="chips"><button class="knop knop-zacht" id="download-schone-gedcom">Schone export (.ged) downloaden</button></div>`;
+        document.getElementById('download-schone-gedcom').addEventListener('click', () => {
+          const blob = new Blob([d.export], { type: 'text/plain;charset=utf-8' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'schone-export.ged';
+          a.click();
+          URL.revokeObjectURL(a.href);
+        });
+      } catch (err) { vak.innerHTML = `<p class="klein">${esc(err.message)}</p>`; }
+    });
+  }
 }
 
 /* ================================================================ foto's */

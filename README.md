@@ -134,6 +134,53 @@ de geboorten van de kinderen, alle gebeurtenissen uit het GEDCOM en het overlijd
 datum, met **jaartal en bronvermelding per punt**. Punten zonder datum staan achteraan. De gegevens
 komen uit `GET /api/tijdlijn/:id`, opgebouwd door `tijdlijn()` in `server.js`.
 
+## Verwantschap
+
+De tab **Verwantschap** beantwoordt de vraag "hoe is deze persoon aan die verwant?". Kies twee personen
+(A en B) en de app bepaalt de **kortste bloedverwantschap** en benoemt die in het Nederlands: *vader*,
+*moeder*, *zoon*, *broer*, *zus*, *grootvader*, *tante*, *oudtante*, *achterneef*, *neef in de derde
+graad*, *neef in de vierde graad*, enzovoort. Je krijgt de uitkomst in één zin ("B is de oudtante van A"),
+het **aantal generaties omhoog en omlaag** naar de **gedeelde voorouder**, de **graad van verwantschap**
+(het totale aantal schreden; een broer is de tweede graad, een oom de derde, een volle neef de vierde) en
+het **korte pad** (`A → vader → Hendrik → vader → Gerard → dochter → B`). Zonder gemeenschappelijke
+voorouder luidt de uitkomst *geen bloedverwantschap*.
+
+De berekening is eigen werk: `verwantschap()`, `voorouderAfstanden()` en `verwantschapsTerm()` in
+`server.js`. De app loopt de voorouders van beide personen breedte-eerst af, bepaalt de gemeenschappelijke
+voorouder die het minste schreden kost (de kortste verwantschap) en vertaalt het aantal generaties omhoog
+en omlaag naar de Nederlandse benaming. Elke bezochte persoon wordt maar één keer verwerkt, dus **een
+kring in de gegevens levert geen oneindige lus** maar gewoon een antwoord. Geen enkele regel komt uit
+geneweb of webtrees; die projecten zijn alleen als idee vergeleken.
+
+## GEDCOM controleren en exporteren
+
+Onder **Beheer → GEDCOM controleren** lees je een `.ged`-bestand eerst door zónder iets te importeren. De
+app telt de **personen, gezinnen en gebeurtenissen**, meldt wat er niet klopt en bouwt daarna een
+**schone export** die deze app zelf samenstelt (`POST /api/gedcom/controle`). De controle kijkt naar:
+
+- **regels** die niet aan de GEDCOM 5.5.1-vorm voldoen (`niveau XREF TAG waarde`),
+- **niveaus** die overslaan (een sprong van 0 naar 2),
+- **verwijzingen** naar onbekende kentekens (een `CHIL @I99@` waar `@I99@` niet bestaat),
+- **datums** die niet te lezen zijn (een losse datum, maand én jaar, of een bereik; alles wat daar niet
+  op past wordt gemeld).
+
+De export wordt opgebouwd uit de ingelezen structuur: onleesbare datums en verwijzingen naar onbekende
+personen of gezinnen laat de app weg, waarna de eigen export nog eens door dezelfde keuring gaat
+(`export_schoon`). Zo is de **rondgang** aantoonbaar: een bestand met fouten levert een schoon bestand op
+dat de keuring doorstaat. Alles is eigen code (`leesGedcomStructuur()`, `bouwGedcom()`,
+`controleerGedcom()` in `server.js`) — geen enkele GEDCOM-bibliotheek. `GET /api/gedcom` exporteert de
+hele eigen database op dezelfde manier.
+
+## Levende personen
+
+De app heeft een **privé-regel**: standaard laat hij geboortedatum, woonplaats en notities van **levende
+personen** weg — in de GEDCOM-export én in de API. Iemand is levend zolang er geen sterfdatum bekend is.
+De regel scherpt de gegevens af voor **gasten en kijkers**; een bijdrager of beheerder ziet alles, want
+die moet de gegevens kunnen invoeren en corrigeren. In de export verdwijnen de geboortegegevens van een
+levend persoon altijd (naam en geslacht blijven staan, zodat de structuur klopt). Met de schakelaar
+**Levende personen afschermen** onder **Beheer → Instellingen** zet je de regel uit (`GET/PATCH
+/api/instellingen`, sleutel `prive_levenden`).
+
 ## Onderzoek in archieven
 
 Onderaan de persoonspagina staat **Onderzoek in archieven**. Eén klik en de app vraagt bij
@@ -329,8 +376,10 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
 | `GET /api/stamboom?persoon=&richting=voorouders\|nakomelingen&generaties=` | graaf voor de SVG |
 | `GET /api/kwartierstaat?persoon=&generaties=3\|4\|5` | kwartierstaat-waaier: ringen, hoeken en Kekulé-nummers |
 | `GET /api/tijdlijn/:id` | chronologische tijdlijn van één persoon, met bron per punt |
+| `GET /api/verwantschap?van=&naar=` | kortste verwantschap tussen twee personen, in het Nederlands, met graad en pad |
 | `POST/PATCH/DELETE /api/personen`, `/api/relaties`, `/api/gebeurtenissen`, `/api/bronnen`, `/api/fotos` | beheer (sessie vereist) |
 | `GET/POST /api/gedcom` | exporteren en importeren (GEDCOM 5.5.1, import alleen beheerder) |
+| `POST /api/gedcom/controle` | een .ged-bestand doorlezen: tellers, gevonden fouten en een schone eigen export |
 | `GET /api/fotos`, `GET /api/fotos/:id` | foto's met hun tags |
 | `POST/DELETE /api/fotos/:id/tags` | personen op een foto aanwijzen (`x`/`y` als 0..1) |
 | `GET /api/pdf/kwartierstaat?persoon=&generaties=&formaat=a3\|a4\|a5&stand=` | poster als PDF |
@@ -383,12 +432,14 @@ test/app.test.js       42 tests: toegang, rollen, logboek, CRUD, relaties, stamb
 
 Bekeken als inspiratie voor de functielijst, de visualisatie en de gegevensuitwisseling; er is geen code, tekst of asset uit die projecten overgenomen. Die projecten zijn GPL/AGPL; deze repository bevat er geen regel van.
 
-**De kwartierstaat-waaier en de tijdlijn zijn eigen code.** Het idee is vergeleken met
+**De kwartierstaat-waaier, de tijdlijn, de verwantschapsberekening, de GEDCOM-controle/export en de
+privé-regel voor levenden zijn eigen code.** Het idee is vergeleken met
 [gramps-project/gramps](https://github.com/gramps-project/gramps) (met
 [gramps-web](https://github.com/gramps-project/gramps-web) en
 [gramps-web-api](https://github.com/gramps-project/gramps-web-api)),
-[fisharebest/webtrees](https://github.com/fisharebest/webtrees) en
-[geneweb/geneweb](https://github.com/geneweb/geneweb); de implementatie is van eigen hand, op de
+[fisharebest/webtrees](https://github.com/fisharebest/webtrees),
+[geneweb/geneweb](https://github.com/geneweb/geneweb) — met name hun verwantschapsberekening, hun
+GEDCOM-import/export en hun privé-regels voor levenden. De implementatie is van eigen hand, op de
 bestaande datastructuur van deze app. Er is niets uit die GPL/AGPL-projecten overgenomen — geen code,
 tekst of asset — en er zit geen regel GPL/AGPL-code in deze repository.
 

@@ -167,6 +167,13 @@ const sleutel = (k, std = '') => {
 const zetSleutel = (k, v) =>
   db.prepare('INSERT INTO instellingen (sleutel, waarde) VALUES (?, ?) ON CONFLICT(sleutel) DO UPDATE SET waarde = excluded.waarde').run(k, String(v));
 
+/* Privé-regel voor levenden. Standaard aan; met de schakelaar uit te zetten.
+ * `priveActief` wordt per verzoek gezet: alleen gasten en kijkers krijgen de
+ * afgeschermde weergave, want een bijdrager of beheerder moet de gegevens
+ * kunnen zien en bewerken. Zo blijft de familie-app bruikbaar én beschermd. */
+const priveLevenden = () => String(sleutel('prive_levenden', '1')) !== '0';
+let priveActief = false;
+
 /* ------------------------------------------------------------------- AI */
 
 // De sleutel komt uit de omgeving of uit Beheer → AI. Nooit uit de browser
@@ -472,6 +479,12 @@ const PERSOON_VELDEN = ['voornamen', 'roepnaam', 'tussenvoegsels', 'achternaam',
 
 function leesPersoon(r) {
   if (!r) return null;
+  // Privé-regel: voor gasten en kijkers blijven geboortedatum, woonplaats en
+  // notities van levende personen verborgen. De rest van de kaart blijft staan.
+  const levend = !r.sterfdatum;
+  const verborgen = priveActief && levend;
+  const geboortedatum = verborgen ? '' : r.geboortedatum;
+  const geboorteplaats = verborgen ? '' : r.geboorteplaats;
   return {
     id: r.id,
     voornamen: r.voornamen,
@@ -479,19 +492,20 @@ function leesPersoon(r) {
     tussenvoegsels: r.tussenvoegsels,
     achternaam: r.achternaam,
     geslacht: r.geslacht,
-    geboortedatum: r.geboortedatum,
-    geboorteplaats: r.geboorteplaats,
+    geboortedatum,
+    geboorteplaats,
     sterfdatum: r.sterfdatum,
     sterfplaats: r.sterfplaats,
     beroep: r.beroep,
-    bio: r.bio,
+    bio: verborgen ? '' : r.bio,
     foto: r.foto,
     naam: naam(r),
     korte_naam: korteNaam(r),
-    leven: levensteken(r),
-    geboortejaar: jaarVan(r.geboortedatum),
+    leven: levensteken({ geboortedatum, sterfdatum: r.sterfdatum }),
+    geboortejaar: jaarVan(geboortedatum),
     sterfjaar: jaarVan(r.sterfdatum),
-    levend: !r.sterfdatum,
+    levend,
+    prive: verborgen,
   };
 }
 
@@ -767,6 +781,339 @@ function tijdlijn(id) {
   };
 }
 
+/* ---------- Verwantschap (eigen berekening, geen bibliotheek) ---------- */
+
+/** Nederlandse rangtelwoorden voor de graad van verwantschap. */
+const GRAAD_WOORDEN = ['', 'eerste', 'tweede', 'derde', 'vierde', 'vijfde', 'zesde', 'zevende', 'achtste', 'negende', 'tiende'];
+const graadWoord = (n) => GRAAD_WOORDEN[n] || `${n}e`;
+
+/** Kies het woord dat bij het geslacht past; zonder geslacht een neutrale vorm. */
+function kiesGeslacht(geslacht, man, vrouw, anders) {
+  if (geslacht === 'v') return vrouw;
+  if (geslacht === 'm') return man;
+  return anders || man;
+}
+
+/**
+ * Kaart van alle voorouders van `startId` met hun afstand (aantal generaties
+ * omhoog) en via welke persoon ze gevonden zijn. Een bezochte persoon wordt
+ * nooit twee keer verwerkt, dus een cirkel in de gegevens levert geen
+ * oneindige lus maar een eindige kaart.
+ */
+function voorouderAfstanden(startId, max = 60) {
+  const kaart = new Map();
+  const wortel = heel(startId);
+  if (!wortel) return kaart;
+  kaart.set(wortel, { afstand: 0, via: null });
+  const rij = [wortel];
+  while (rij.length) {
+    const k = rij.shift();
+    const info = kaart.get(k);
+    if (info.afstand >= max) continue;
+    for (const o of oudersVan(k)) {
+      const oid = o.persoon.id;
+      if (kaart.has(oid)) continue; // kring: niet opnieuw volgen
+      kaart.set(oid, { afstand: info.afstand + 1, via: k });
+      rij.push(oid);
+    }
+  }
+  return kaart;
+}
+
+/** Van een voorouder terug naar de startpersoon: [voorouder, ..., start]. */
+function ketenNaarStart(kaart, voorouderId) {
+  const keten = [];
+  let k = voorouderId;
+  let veilig = 0;
+  while (k != null && kaart.has(k) && veilig++ < 500) {
+    keten.push(k);
+    k = kaart.get(k).via;
+  }
+  return keten;
+}
+
+/** Wat is `persoonId` ten opzichte van diens kind? (vader/moeder/ouder) */
+const stapNaarOuder = (p) => kiesGeslacht(p.geslacht, 'vader', 'moeder', 'ouder');
+/** Wat is `persoonId` ten opzichte van diens ouder? (zoon/dochter/kind) */
+const stapNaarKind = (p) => kiesGeslacht(p.geslacht, 'zoon', 'dochter', 'kind');
+
+/**
+ * De Nederlandse benaming van `naar` gezien vanuit `van`, gegeven het aantal
+ * generaties omhoog (op) en omlaag (neer) naar hun gemeenschappelijke
+ * voorouder. Neven en nichten zonder eigen woord krijgen "in de Nde graad".
+ */
+function verwantschapsTerm(op, neer, geslacht) {
+  if (op === 0 && neer === 0) return 'dezelfde persoon';
+  if (neer === 0) {
+    if (op === 1) return kiesGeslacht(geslacht, 'vader', 'moeder', 'ouder');
+    if (op === 2) return kiesGeslacht(geslacht, 'grootvader', 'grootmoeder', 'grootouder');
+    if (op === 3) return kiesGeslacht(geslacht, 'overgrootvader', 'overgrootmoeder', 'overgrootouder');
+    if (op === 4) return kiesGeslacht(geslacht, 'betovergrootvader', 'betovergrootmoeder', 'betovergrootouder');
+    return kiesGeslacht(geslacht, `${'over'.repeat(op - 4)}betovergrootvader`, `${'over'.repeat(op - 4)}betovergrootmoeder`, 'voorouder');
+  }
+  if (op === 0) {
+    if (neer === 1) return kiesGeslacht(geslacht, 'zoon', 'dochter', 'kind');
+    if (neer === 2) return kiesGeslacht(geslacht, 'kleinzoon', 'kleindochter', 'kleinkind');
+    return kiesGeslacht(geslacht, `${'achter'.repeat(neer - 2)}kleinzoon`, `${'achter'.repeat(neer - 2)}kleindochter`, 'nakomeling');
+  }
+  // Zijtak: beiden zitten onder dezelfde voorouder.
+  if (op === 1 && neer === 1) return kiesGeslacht(geslacht, 'broer', 'zus', 'broer of zus');
+  if (neer === 1 && op >= 2) {
+    if (op === 2) return kiesGeslacht(geslacht, 'oom', 'tante', 'oom of tante');
+    if (op === 3) return kiesGeslacht(geslacht, 'oudoom', 'oudtante', 'oudoom of oudtante');
+    return kiesGeslacht(geslacht, `${'oud'.repeat(op - 2)}oom`, `${'oud'.repeat(op - 2)}tante`, 'oudoom of oudtante');
+  }
+  if (op === 1 && neer >= 2) {
+    if (neer === 2) return `${kiesGeslacht(geslacht, 'neef', 'nicht', 'neef of nicht')} in de ${graadWoord(op + neer)} graad`;
+    return kiesGeslacht(geslacht, `${'achter'.repeat(neer - 2)}neef`, `${'achter'.repeat(neer - 2)}nicht`, 'achterneef');
+  }
+  return `${kiesGeslacht(geslacht, 'neef', 'nicht', 'neef of nicht')} in de ${graadWoord(op + neer)} graad`;
+}
+
+/**
+ * De kortste bloedverwantschap tussen twee personen. Bepaalt de
+ * gemeenschappelijke voorouder die het minste schreden kost, benoemt de
+ * verwantschap in het Nederlands en levert het pad (A → vader → B) mee.
+ * Geeft `null` als een van beide personen niet bestaat.
+ */
+function verwantschap(vanId, naarId) {
+  const van = persoon(vanId);
+  const naar = persoon(naarId);
+  if (!van || !naar) return null;
+  const vanKort = KORT(van);
+  const naarKort = KORT(naar);
+  const basis = { van: vanKort, naar: naarKort };
+
+  if (van.id === naar.id) {
+    return {
+      ...basis, bloedverwant: true, term: 'dezelfde persoon', graad: 0,
+      generaties_op: 0, generaties_neer: 0, voorouder: vanKort,
+      zin: 'Dit is dezelfde persoon.', pad: [van.naam], pad_tekst: van.naam,
+    };
+  }
+
+  const kaartVan = voorouderAfstanden(van.id);
+  const kaartNaar = voorouderAfstanden(naar.id);
+  let beste = null;
+  for (const [id, infoVan] of kaartVan) {
+    if (!kaartNaar.has(id)) continue;
+    const op = infoVan.afstand;
+    const neer = kaartNaar.get(id).afstand;
+    const totaal = op + neer;
+    // Kortste gezamenlijke voorouder; bij gelijke afstand de laagste tak.
+    if (beste === null || totaal < beste.totaal || (totaal === beste.totaal && op < beste.op)) {
+      beste = { id, op, neer, totaal };
+    }
+  }
+
+  if (!beste) {
+    return {
+      ...basis, bloedverwant: false, term: 'geen bloedverwantschap', graad: null,
+      generaties_op: null, generaties_neer: null, voorouder: null,
+      zin: `${naar.naam} is geen bloedverwant van ${van.naam}.`,
+      pad: [van.naam, naar.naam], pad_tekst: `${van.naam} → ${naar.naam}`,
+    };
+  }
+
+  const voorouder = persoon(beste.id);
+  const term = verwantschapsTerm(beste.op, beste.neer, naar.geslacht);
+  const graad = beste.op + beste.neer;
+
+  // Pad: van `van` omhoog naar de voorouder, dan omlaag naar `naar`.
+  const omhoog = ketenNaarStart(kaartVan, beste.id).reverse(); // [van ... voorouder]
+  const omlaag = ketenNaarStart(kaartNaar, beste.id);          // [voorouder ... naar]
+  const tokens = [van.naam];
+  for (let i = 1; i < omhoog.length; i++) {
+    const p = persoon(omhoog[i]);
+    tokens.push(stapNaarOuder(p), p.naam);
+  }
+  for (let i = 1; i < omlaag.length; i++) {
+    const p = persoon(omlaag[i]);
+    tokens.push(stapNaarKind(p), p.naam);
+  }
+
+  return {
+    ...basis, bloedverwant: true, term, graad,
+    generaties_op: beste.op, generaties_neer: beste.neer,
+    voorouder: KORT(voorouder),
+    zin: `${naar.naam} is de ${term} van ${van.naam}.`,
+    pad: tokens,
+    pad_tekst: tokens.join(' → '),
+  };
+}
+
+/* ---------- GEDCOM controleren en schoon exporteren (eigen code) ---------- */
+
+/** Gebeurtenis-tags die als eigen gebeurtenis meetellen bij de controle. */
+const GEDCOM_GEBEURTENIS_TAGS = new Set(['BIRT', 'DEAT', 'MARR', 'DIV', 'CHR', 'BAPM', 'BURI', 'CREM', 'RESI', 'OCCU', 'ENGA', 'EVEN']);
+
+/** Kan deze GEDCOM-datumtekst gelezen worden? (losse datum of bereik) */
+function gedcomDatumLeesbaar(waarde) {
+  const t = String(waarde || '').trim().toUpperCase();
+  if (!t) return false;
+  const M = '(JAN|FEB|MRT|MAR|APR|MEI|MAY|JUN|JUL|AUG|SEP|OKT|OCT|NOV|DEC)';
+  const kern = `(?:\\d{1,2}\\s+${M}\\s+\\d{3,4}|${M}\\s+\\d{3,4}|\\d{3,4})`;
+  if (new RegExp(`^(?:(?:ABT|BEF|AFT|EST|CAL|INT)\\s+)?${kern}$`).test(t)) return true;
+  const bet = t.match(/^BET\s+(.+?)\s+AND\s+(.+)$/);
+  if (bet) return gedcomDatumLeesbaar(bet[1]) && gedcomDatumLeesbaar(bet[2]);
+  const van = t.match(/^FROM\s+(.+?)(?:\s+TO\s+(.+))?$/);
+  if (van) return gedcomDatumLeesbaar(van[1]) && (!van[2] || gedcomDatumLeesbaar(van[2]));
+  const tot = t.match(/^TO\s+(.+)$/);
+  if (tot) return gedcomDatumLeesbaar(tot[1]);
+  return false;
+}
+
+/**
+ * Leest een GEDCOM 5.5.1-bestand volledig in zonder de database aan te raken.
+ * Levert de personen, gezinnen en een lijst met problemen: regels die niet aan
+ * de 5.5.1-vorm voldoen, niveaus die overslaan, verwijzingen naar onbekende
+ * kentekens en datums die niet te lezen zijn.
+ */
+function leesGedcomStructuur(tekst) {
+  const regels = String(tekst == null ? '' : tekst).split(/\r?\n/);
+  const indi = new Map();
+  const fam = new Map();
+  const problemen = [];
+  let huidig = null;
+  let vorigeNiveau = -1;
+  let laatsteTag = null;
+  let aantalLijnen = 0;
+  const koppel = (soort, nummer, melding) => problemen.push({ soort, regel: nummer, melding });
+  const datum = (waarde, nummer) => { if (!gedcomDatumLeesbaar(waarde)) koppel('datum', nummer, `Datum niet te lezen: “${String(waarde).slice(0, 40)}”.`); };
+
+  for (let i = 0; i < regels.length; i++) {
+    const ruw = regels[i];
+    if (ruw === '') continue;
+    const nummer = i + 1;
+    aantalLijnen += 1;
+    const m = ruw.match(/^(\d{1,3})[ ](@[^@]+@[ ])?([A-Za-z0-9_]+)(?:[ ](.*))?$/);
+    if (!m) { koppel('regel', nummer, `Regel ${nummer} volgt de GEDCOM 5.5.1-vorm niet: “${ruw.slice(0, 60)}”.`); laatsteTag = null; continue; }
+    const niveau = Number(m[1]);
+    const kenteken = m[2] ? m[2].trim() : '';
+    const tag = m[3].toUpperCase();
+    const waarde = (m[4] || '').trim();
+    if (vorigeNiveau >= 0 && niveau > vorigeNiveau + 1) koppel('niveau', nummer, `Regel ${nummer}: het niveau springt van ${vorigeNiveau} naar ${niveau}.`);
+    vorigeNiveau = niveau;
+
+    if (niveau === 0) {
+      laatsteTag = null;
+      // Kop- en slotregels (HEAD/TRLR/SUBM) hebben geen kenteken; hun kinderen
+      // horen bij het document, niet bij een persoon of gezin.
+      if (!kenteken) { huidig = ['HEAD', 'TRLR', 'SUBM'].includes(tag) ? { type: 'KOP' } : null; continue; }
+      if (indi.has(kenteken) || fam.has(kenteken)) koppel('dubbel', nummer, `Kenteken ${kenteken} komt meer dan eens voor.`);
+      if (tag === 'INDI') {
+        huidig = { type: 'INDI', id: kenteken, naam: '', givn: '', surn: '', sex: '', geb: { datum: '', plaats: '' }, sterf: { datum: '', plaats: '' }, note: '', ouders: '', gezinnen: [], gebeurtenissen: [] };
+        indi.set(kenteken, huidig);
+      } else if (tag === 'FAM') {
+        huidig = { type: 'FAM', id: kenteken, man: '', vrouw: '', kinderen: [], huw: { datum: '', plaats: '' }, huwelijk: false };
+        fam.set(kenteken, huidig);
+      } else { koppel('kenteken', nummer, `Onbekend recordtype “${tag}” bij ${kenteken}.`); huidig = null; }
+      continue;
+    }
+    if (!huidig) { koppel('zwevend', nummer, `Regel ${nummer} hoort bij geen enkel record.`); continue; }
+    if (huidig.type === 'KOP') continue;
+    if (niveau === 1) laatsteTag = tag;
+    const waar = huidig;
+    if (waar.type === 'INDI') {
+      const isEv = GEDCOM_GEBEURTENIS_TAGS.has(laatsteTag) && laatsteTag !== 'BIRT' && laatsteTag !== 'DEAT' && waar.gebeurtenissen.length;
+      const laatsteEv = () => waar.gebeurtenissen[waar.gebeurtenissen.length - 1];
+      if (tag === 'NAME') { waar.naam = waarde; laatsteTag = 'NAME'; }
+      else if (tag === 'GIVN') waar.givn = waarde;
+      else if (tag === 'SURN') waar.surn = waarde;
+      else if (tag === 'SEX') waar.sex = waarde;
+      else if (tag === 'DATE') { datum(waarde, nummer); if (laatsteTag === 'BIRT') waar.geb.datum = waarde; else if (laatsteTag === 'DEAT') waar.sterf.datum = waarde; else if (isEv) laatsteEv().datum = waarde; }
+      else if (tag === 'PLAC') { if (laatsteTag === 'BIRT') waar.geb.plaats = waarde; else if (laatsteTag === 'DEAT') waar.sterf.plaats = waarde; else if (isEv) laatsteEv().plaats = waarde; }
+      else if (tag === 'NOTE') waar.note = [waar.note, waarde].filter(Boolean).join(' ');
+      else if (tag === 'FAMC') waar.ouders = waarde;
+      else if (tag === 'FAMS') waar.gezinnen.push(waarde);
+      else if (GEDCOM_GEBEURTENIS_TAGS.has(tag) && tag !== 'BIRT' && tag !== 'DEAT') waar.gebeurtenissen.push({ tag, datum: '', plaats: '' });
+    } else {
+      if (tag === 'HUSB') waar.man = waarde;
+      else if (tag === 'WIFE') waar.vrouw = waarde;
+      else if (tag === 'CHIL') waar.kinderen.push(waarde);
+      else if (tag === 'MARR') { laatsteTag = 'MARR'; waar.huwelijk = true; }
+      else if (tag === 'DATE' && laatsteTag === 'MARR') { waar.huw.datum = waarde; datum(waarde, nummer); }
+      else if (tag === 'PLAC' && laatsteTag === 'MARR') waar.huw.plaats = waarde;
+    }
+  }
+
+  // Verwijzingen naar onbekende kentekens.
+  for (const [, f] of fam) {
+    for (const [veld, kern] of [['HUSB', f.man], ['WIFE', f.vrouw]]) {
+      if (kern && !indi.has(kern)) koppel('verwijzing', 0, `Gezin ${f.id}: ${veld} verwijst naar onbekende persoon ${kern}.`);
+    }
+    for (const k of f.kinderen) if (!indi.has(k)) koppel('verwijzing', 0, `Gezin ${f.id}: CHIL verwijst naar onbekende persoon ${k}.`);
+  }
+  for (const [, p] of indi) {
+    if (p.ouders && !fam.has(p.ouders)) koppel('verwijzing', 0, `Persoon ${p.id}: FAMC verwijst naar onbekend gezin ${p.ouders}.`);
+    for (const g of p.gezinnen) if (!fam.has(g)) koppel('verwijzing', 0, `Persoon ${p.id}: FAMS verwijst naar onbekend gezin ${g}.`);
+  }
+  return { indi, fam, problemen, aantalLijnen };
+}
+
+/** Bouwt uit de ingelezen structuur een schone GEDCOM 5.5.1-tekst. */
+function bouwGedcom({ indi, fam }) {
+  const regels = [];
+  const kop = (niveau, tag, waarde) => regels.push(`${niveau} ${tag}${waarde ? ' ' + waarde : ''}`);
+  kop(0, 'HEAD');
+  kop(1, 'SOUR', 'Werdens Stamboom');
+  kop(1, 'GEDC');
+  kop(2, 'VERS', '5.5.1');
+  kop(2, 'FORM', 'LINEAGE-LINKED');
+  kop(3, 'VERS', '5.5.1');
+  kop(1, 'CHAR', 'UTF-8');
+  kop(1, 'DATE', gedcomDatum(new Date().toISOString().slice(0, 10)));
+  for (const [, p] of indi) {
+    kop(0, p.id, 'INDI');
+    const naamRegel = (p.naam && p.naam.trim()) || [p.givn, p.surn].filter(Boolean).join(' ');
+    if (naamRegel) kop(1, 'NAME', naamRegel);
+    if (p.givn) kop(2, 'GIVN', p.givn);
+    if (p.surn) kop(2, 'SURN', p.surn);
+    kop(1, 'SEX', p.sex || 'U');
+    if (gedcomDatumLeesbaar(p.geb.datum) || p.geb.plaats) { kop(1, 'BIRT'); if (gedcomDatumLeesbaar(p.geb.datum)) kop(2, 'DATE', p.geb.datum); if (p.geb.plaats) kop(2, 'PLAC', p.geb.plaats); }
+    if (gedcomDatumLeesbaar(p.sterf.datum) || p.sterf.plaats) { kop(1, 'DEAT'); if (gedcomDatumLeesbaar(p.sterf.datum)) kop(2, 'DATE', p.sterf.datum); if (p.sterf.plaats) kop(2, 'PLAC', p.sterf.plaats); }
+    for (const ev of p.gebeurtenissen) { kop(1, ev.tag); if (gedcomDatumLeesbaar(ev.datum)) kop(2, 'DATE', ev.datum); if (ev.plaats) kop(2, 'PLAC', ev.plaats); }
+    if (p.note) kop(1, 'NOTE', p.note.replace(/\s+/g, ' ').trim());
+    if (p.ouders && fam.has(p.ouders)) kop(1, 'FAMC', p.ouders);
+    for (const g of p.gezinnen) if (fam.has(g)) kop(1, 'FAMS', g);
+  }
+  for (const [, f] of fam) {
+    kop(0, f.id, 'FAM');
+    if (f.man && indi.has(f.man)) kop(1, 'HUSB', f.man);
+    if (f.vrouw && indi.has(f.vrouw)) kop(1, 'WIFE', f.vrouw);
+    for (const k of f.kinderen) if (indi.has(k)) kop(1, 'CHIL', k);
+    if (f.huwelijk) { kop(1, 'MARR'); if (gedcomDatumLeesbaar(f.huw.datum)) kop(2, 'DATE', f.huw.datum); if (f.huw.plaats) kop(2, 'PLAC', f.huw.plaats); }
+  }
+  kop(0, 'TRLR');
+  return regels.join('\n') + '\n';
+}
+
+/**
+ * Controleert een geüpload GEDCOM-bestand en bouwt meteen een schone export die
+ * deze app zelf samenstelt. De eigen export wordt naderhand nog eens door
+ * dezelfde keuring gehaald, zodat de rondgang aantoonbaar klopt.
+ */
+function controleerGedcom(tekst) {
+  const { indi, fam, problemen, aantalLijnen } = leesGedcomStructuur(tekst);
+  const exportTekst = bouwGedcom({ indi, fam });
+  const na = leesGedcomStructuur(exportTekst);
+  let gebeurtenissen = 0;
+  for (const [, p] of indi) gebeurtenissen += (p.geb.datum || p.geb.plaats ? 1 : 0) + (p.sterf.datum || p.sterf.plaats ? 1 : 0) + p.gebeurtenissen.length;
+  for (const [, f] of fam) gebeurtenissen += f.huwelijk ? 1 : 0;
+  return {
+    ok: true,
+    personen: indi.size,
+    gezinnen: fam.size,
+    gebeurtenissen,
+    regels: aantalLijnen,
+    problemen,
+    schoon: problemen.length === 0,
+    export: exportTekst,
+    export_schoon: na.problemen.length === 0,
+    export_problemen: na.problemen,
+  };
+}
+
 /* ===== EINDE EIGEN WEERGAVEN ===== */
 
 /* ---------------------------------------------------------------- sessies */
@@ -972,13 +1319,16 @@ function gedcomVanAlles() {
   kop(1, 'DATE', gedcomDatum(new Date().toISOString().slice(0, 10)));
   for (const p of personen) {
     kop(0, '@I' + p.id + '@', 'INDI');
+    // Privé-regel: bij een levend persoon laten we (standaard) geboortedatum,
+    // woonplaats en notities weg. De naam en het geslacht blijven staan.
+    const verborgen = priveLevenden() && !p.sterfdatum;
     if (p.voornamen || p.achternaam) {
       kop(1, 'NAME', [p.voornamen, p.tussenvoegsels ? '/' + p.tussenvoegsels + ' ' + p.achternaam + '/' : p.achternaam ? '/' + p.achternaam + '/' : ''].filter(Boolean).join(' ').trim());
       if (p.voornamen) kop(2, 'GIVN', p.voornamen);
       if (p.achternaam) kop(2, 'SURN', [p.tussenvoegsels, p.achternaam].filter(Boolean).join(' '));
     }
     kop(1, 'SEX', p.geslacht === 'v' ? 'F' : p.geslacht === 'm' ? 'M' : 'U');
-    if (p.geboortedatum || p.geboorteplaats) {
+    if (!verborgen && (p.geboortedatum || p.geboorteplaats)) {
       kop(1, 'BIRT');
       if (p.geboortedatum) kop(2, 'DATE', gedcomDatum(p.geboortedatum));
       if (p.geboorteplaats) kop(2, 'PLAC', p.geboorteplaats);
@@ -989,7 +1339,7 @@ function gedcomVanAlles() {
       if (p.sterfplaats) kop(2, 'PLAC', p.sterfplaats);
     }
     if (p.beroep) { kop(1, 'OCCU', p.beroep); }
-    if (p.bio) { kop(1, 'NOTE', p.bio.replace(/\r?\n/g, ' ')); }
+    if (p.bio && !verborgen) { kop(1, 'NOTE', p.bio.replace(/\r?\n/g, ' ')); }
     if (famVan.get(p.id) || famLijst.some((g) => g.a === p.id || g.b === p.id)) {
       kop(1, 'FAMC', famVan.get(p.id) || '');
       for (const g of famLijst.filter((x) => x.a === p.id || x.b === p.id)) kop(1, 'FAMS', g.id);
@@ -1359,6 +1709,8 @@ async function verwerk(req, res) {
   const s = sessie(req);
   const schrijf = methode !== 'GET' && methode !== 'HEAD';
   const magLezen = Boolean(s) || OPENBAAR;
+  // Privé-regel per verzoek: gasten en kijkers krijgen levenden afgeschermd.
+  priveActief = priveLevenden() && !magWijzigen(s);
 
   if (pad === '/healthz') return json(res, 200, { ok: true, versie: VERSIE });
   if (pad === '/api/versie') return json(res, 200, { versie: VERSIE, app: 'Werdens Stamboom' });
@@ -1489,6 +1841,14 @@ async function api(req, res, pad, methode, url, s, ip = '') {
     const d = tijdlijn(Number(mTijdlijn[1]));
     return d ? json(res, 200, d) : fout(res, 404, 'Persoon niet gevonden');
   }
+  if (pad === '/api/verwantschap' && methode === 'GET') {
+    const van = heel(url.searchParams.get('van'));
+    const naar = heel(url.searchParams.get('naar'));
+    if (!van || !naar) return fout(res, 400, 'Geef twee personen op (van en naar).');
+    const u = verwantschap(van, naar);
+    if (!u) return fout(res, 404, 'Persoon niet gevonden');
+    return json(res, 200, u);
+  }
   if (pad === '/api/gedcom' && methode === 'GET') {
     const tekst = gedcomVanAlles();
     logActie(s, 'gedcom-export', 'alle personen', `${tekst.split('\n').length} regels`, ip);
@@ -1507,6 +1867,14 @@ async function api(req, res, pad, methode, url, s, ip = '') {
     logActie(s, 'gedcom-import', 'bestand',
       `${uitkomst.personen} personen, ${uitkomst.bijgewerkt} aangevuld, ${uitkomst.relaties} relaties, ${uitkomst.gebeurtenissen} gebeurtenissen`, ip);
     return json(res, 200, { ok: true, ...uitkomst });
+  }
+  if (pad === '/api/gedcom/controle' && methode === 'POST') {
+    const body = await leesBody(req, 24 * 1024 * 1024);
+    if (!body.gedcom || !/0\s+HEAD/.test(body.gedcom)) return fout(res, 400, 'Dit lijkt geen GEDCOM-bestand (geen HEAD-regel).');
+    const uitkomst = controleerGedcom(body.gedcom);
+    logActie(s, 'gedcom-controle', 'bestand',
+      `${uitkomst.personen} personen, ${uitkomst.gezinnen} gezinnen, ${uitkomst.problemen.length} problemen`, ip);
+    return json(res, 200, uitkomst);
   }
 
   /* ---- drukwerk ---- */
@@ -2209,6 +2577,7 @@ async function api(req, res, pad, methode, url, s, ip = '') {
       app_naam: sleutel('app_naam', 'Werdens Stamboom'),
       familie_naam: sleutel('familie_naam', ''),
       ondertitel: sleutel('ondertitel', 'Jouw familie, jouw verhaal'),
+      prive_levenden: priveLevenden(),
       openbaar: OPENBAAR,
       ai: aiStatus(),
     });
@@ -2219,6 +2588,9 @@ async function api(req, res, pad, methode, url, s, ip = '') {
     const body = await leesBody(req);
     for (const k of ['app_naam', 'familie_naam', 'ondertitel']) {
       if (body[k] !== undefined) zetSleutel(k, schoon(body[k], 80));
+    }
+    if (body.prive_levenden !== undefined) {
+      zetSleutel('prive_levenden', body.prive_levenden ? '1' : '0');
     }
     if (body.nieuw_wachtwoord) {
       if (String(body.nieuw_wachtwoord).length < 8) return fout(res, 400, 'Kies een wachtwoord van minstens 8 tekens.');
@@ -2349,7 +2721,7 @@ module.exports = {
   server, db,
   app: {
     overzicht, persoonVolledig, zoekPersonen, voorouders, nakomelingen, kwartierstaat, tijdlijn,
-    gedcomVanAlles, importeerGedcom,
+    gedcomVanAlles, importeerGedcom, controleerGedcom, verwantschap, priveLevenden,
     hashWachtwoord, checkWachtwoord, DB_PATH, MEDIA,
     autoMoment, autoTick, autoInstellingen, startScan, scanKandidaten, scanner,
     bewaarVondst, vondstenLijst, vondst,
